@@ -1,0 +1,87 @@
+services:
+  - type: web
+    name: nisdas-sms
+    env: python
+    region: frankfurt       # closest to Ghana
+    plan: starter           # change later if needed
+    buildCommand: "pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput"
+    startCommand: "gunicorn nisdas.wsgi:application"
+    healthCheckPath: /api/v1/health/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com,nisdas.com,www.nisdas.com"
+      - key: FRONTEND_URL
+        value: "https://nisdas.com"
+      - key: BACKGROUND_JOBS_INLINE
+        value: "False"
+      - key: EMAIL_BACKEND
+        value: "django.core.mail.backends.smtp.EmailBackend"
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: HUBTEL_CALLBACK_SECRET
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: GES_API_URL
+        sync: false
+      - key: GES_API_KEY
+        sync: false
+      - key: WAEC_API_URL
+        sync: false
+      - key: WAEC_API_KEY
+        sync: false
+      - key: GRA_API_URL
+        sync: false
+      - key: GRA_API_KEY
+        sync: false
+      - key: SSNIT_API_URL
+        sync: false
+      - key: SSNIT_API_KEY
+        sync: false
+      - key: BANK_API_URL
+        sync: false
+      - key: BANK_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nisdas-db
+          property: connectionString
+      - key: HUBTEL_CLIENT_ID
+        sync: false
+      - key: HUBTEL_CLIENT_SECRET
+        sync: false
+      - key: HUBTEL_MERCHANT_NUMBER
+        sync: false
+      - key: HUBTEL_CALLBACK_URL
+        sync: false
+      - key: HUBTEL_SMS_CLIENT_ID
+        sync: false
+      - key: HUBTEL_SMS_CLIENT_SECRET
+        sync: false
+      - key: HUBTEL_SMS_FROM
+        sync: false
+
+databases:
+  - name: nisdas-db
+    databaseName: nisdas
+    user: nisdas
+    region: frankfurt
+    plan: starter

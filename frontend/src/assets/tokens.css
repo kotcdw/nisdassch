@@ -1,0 +1,71 @@
+/* ═══════════════════════════════════════════════════════════════
+   NISDAS Design System — tokens
+   Single source of truth for colour, type, radius, shadow, spacing.
+   Public site and the internal app both read from here.
+   ═══════════════════════════════════════════════════════════════ */
+:root {
+  /* Brand (from nisdas.com) */
+  --nis-navy:        #121f5c;
+  --nis-brand:       #1b2f86;
+  --nis-royal:       #2340b0;
+  --nis-brand-soft:  #eaeefb;
+  --nis-green:       #1f7a4d;
+  --nis-green-dark:  #19633e;
+  --nis-green-soft:  #e6f4ec;
+  --nis-mint:        #9fd9bd;
+  --nis-accent:      #f0782a;
+  --nis-amber:       #e07b00;
+  --nis-nav-2:       #0b1640;
+
+  /* Neutrals */
+  --nis-bg:          #f3f5f9;
+  --nis-surface:     #ffffff;
+  --nis-surface-2:   #f7f8fb;
+  --nis-line:        #e3e7ee;
+  --nis-line-2:      #cfd6e1;
+  --nis-ink:         #1a2233;
+  --nis-ink-2:       #3a4459;
+  --nis-muted:       #5b6478;
+  --nis-placeholder: #9aa4b8;
+
+  /* Feedback */
+  --nis-danger:      #b42318;
+  --nis-danger-line: #e0575a;
+  --nis-danger-soft: #fde8e7;
+  --nis-success:     var(--nis-green);
+  --nis-warning:     #b45309;
+  --nis-warning-soft:#fff4e5;
+
+  /* Type */
+  --nis-font-display: 'Times New Roman', Times, serif;
+  --nis-font-body:    Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nis-font-mono:    ui-monospace, Menlo, Consolas, monospace;
+
+  /* Radii */
+  --nis-r-sm: 8px;  --nis-r-md: 12px;  --nis-r-lg: 16px;  --nis-r-xl: 20px;  --nis-r-pill: 999px;
+
+  /* Elevation */
+  --nis-shadow-sm: 0 1px 2px rgba(18,31,92,.06), 0 1px 0 rgba(18,31,92,.04);
+  --nis-shadow-md: 0 8px 30px rgba(18,31,92,.06);
+  --nis-shadow-lg: 0 14px 32px rgba(18,31,92,.22);
+  --nis-shadow-primary: 0 12px 26px rgba(27,47,134,.30);
+  --nis-ring:      0 0 0 4px rgba(35,64,176,.14);
+  --nis-ring-danger: 0 0 0 4px rgba(224,87,90,.16);
+
+  /* Gradients */
+  --nis-grad-primary: linear-gradient(135deg, var(--nis-royal) 0%, var(--nis-brand) 55%, var(--nis-navy) 100%);
+  --nis-grad-navy:    linear-gradient(160deg, var(--nis-brand), var(--nis-navy));
+  --nis-grad-green:   linear-gradient(135deg, var(--nis-green), var(--nis-green-dark));
+  --nis-grad-hairline:linear-gradient(90deg, var(--nis-brand), var(--nis-green), var(--nis-navy));
+
+  /* Controls */
+  --nis-control-h:   44px;
+  --nis-control-h-lg:48px;
+
+  /* Legacy aliases used by the internal app */
+  --sb-bg: var(--nis-nav-2);
+  --sb-fg: #e5e7eb;
+  --hero-from: var(--nis-brand);
+  --hero-via:  #1a2a7a;
+  --hero-to:   var(--nis-navy);
+}

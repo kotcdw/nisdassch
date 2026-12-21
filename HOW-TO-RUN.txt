@@ -1,0 +1,192 @@
+================================================================
+  NISDAS SMS v2 - HOW TO RUN IT
+================================================================
+
+Everything is now done from one file.
+
+
+----------------------------------------------------------------
+  EVERY DAY: STARTING THE APP
+----------------------------------------------------------------
+
+  Double-click   Start NISDAS.bat
+
+That is all. It starts the Django server, waits until it answers,
+starts the web interface, waits again, and only then opens your
+browser at http://127.0.0.1:5173/ - so the sign-in page can always
+reach the server.
+
+Two black windows appear - one for the Django server, one for the
+web interface. Leave both open while the school is using the app.
+Closing them stops the app.
+
+(Option 1 in NISDAS.bat does exactly the same thing.)
+
+
+----------------------------------------------------------------
+  START IT AUTOMATICALLY WHEN WINDOWS STARTS
+----------------------------------------------------------------
+
+  1. Double-click   NISDAS.bat
+  2. Press          14
+
+From then on, every time you sign in to Windows the app starts by
+itself and the browser opens on the sign-in page. Press 14 again to
+turn it off. No administrator rights are needed.
+
+
+----------------------------------------------------------------
+  ON A NEW COMPUTER: FIRST-TIME SETUP
+----------------------------------------------------------------
+
+  1. Install Python 3.11 from https://www.python.org/downloads/
+     During setup, TICK "Add python.exe to PATH".
+
+  2. Install Node.js (LTS) from https://nodejs.org/
+     During setup, TICK "Add to PATH".
+
+  3. Double-click NISDAS.bat and press 4 (First-time install).
+     This takes a few minutes the first time.
+
+  4. Press 9 at any point to check Python and Node were found.
+
+  5. Press 1 to start the app.
+
+
+----------------------------------------------------------------
+  THE WHOLE MENU
+----------------------------------------------------------------
+
+  RUN
+    1   Start the app                     both servers
+    2   Start the Django server only
+    3   Start the web interface only
+   14   Start automatically when I sign in to Windows (on/off)
+
+  SET UP
+    4   First-time install on a new computer
+    5   Install PDF, Word and OCR readers  for reading uploads
+    6   Take a backup now
+    7   Set up the daily backup            6:30pm every day
+    8   Move to PostgreSQL, remove SQLite  one-time, see below
+
+  CHECK                                   these change nothing
+    9   Is Python installed correctly?
+   10   What is PostgreSQL doing?
+
+  REPAIR                                   right-click NISDAS.bat and
+   11   Repair the PostgreSQL config files  choose "Run as
+   12   Reset the postgres password         administrator" for
+   13   Tighten the PostgreSQL settings     these three
+
+
+----------------------------------------------------------------
+  BACKUPS - PLEASE READ
+----------------------------------------------------------------
+
+Task 7 sets up a backup that runs by itself every day at 6:30pm,
+and again at logon if the computer was off at that time. Backups
+are written to the backups\ folder.
+
+That folder is on the SAME computer as the app. If the computer is
+stolen, or its disk fails, the backups go with it.
+
+Copy backups\ to a USB drive or a cloud folder regularly. That copy
+is the one that will save the school's records.
+
+Inside the app, School settings > Backups & health shows when the
+last backup was taken, lets an administrator take one with "Back up
+now", and warns when disk space is low or SMS/e-mail jobs fail. The
+Super Administrator can download any backup there as a .zip, which
+is the easiest way to copy one to a USB drive. The dashboard also
+reminds administrators when no backup has been taken for two days.
+
+
+----------------------------------------------------------------
+  TIMETABLE GENERATOR AND COVER
+----------------------------------------------------------------
+
+1. School settings > Grading & periods: check the periods and breaks.
+2. Timetable > Subjects per week: for each class, add each subject,
+   its teacher and how many periods a week it needs. "Copy from
+   another class" saves typing for parallel classes.
+3. Timetable > Generate > Preview. It places every lesson with no
+   teacher, class or room clashes, and lists anything that will not
+   fit and why. Press "Save this timetable" to keep it.
+4. When a teacher is away: Timetable > Arrange cover, pick the
+   teacher and the date, and NISDAS suggests free teachers for each
+   of their lessons.
+
+
+----------------------------------------------------------------
+  INSTALL NISDAS AS AN APP (PHONES AND COMPUTERS)
+----------------------------------------------------------------
+
+In Chrome or Edge, an "Install app" button appears at the top of
+the screen once you are signed in. On an iPhone, open the site in
+Safari, tap Share and choose "Add to Home Screen". The installed app
+opens in its own window and shows a friendly page when offline.
+Installing on phones needs the school's https address (for example
+after deploying to Render); on the school computer it works on
+http://127.0.0.1:5173/ too.
+
+
+----------------------------------------------------------------
+  THE DATABASE
+----------------------------------------------------------------
+
+This app runs on PostgreSQL.
+
+Run task 8 once. In a single pass it:
+
+  1. backs up everything first
+  2. creates the nisdas database and its user
+  3. builds every table
+  4. copies all the data across
+  5. checks EVERY table count against the old data
+  6. only then points the app at PostgreSQL
+  7. removes SQLite from settings.py
+  8. moves db.sqlite3 into the newest backup folder
+
+If any table count does not match at step 5, it stops there and
+leaves the app exactly as it was. Nothing is removed until the data
+is proven to have arrived.
+
+Task 8 refuses to run if a database called "nisdas" already exists,
+so it cannot overwrite a working school database by accident.
+
+After task 8 there is no SQLite left and no way back to it - that is
+deliberate. A missing DATABASE_URL now raises a clear error instead
+of quietly starting on an empty database that looks like the school
+has lost its records.
+
+Task 13 tightens two PostgreSQL settings: it stops the server
+answering on the school network at all (localhost only), and sets its
+timezone to Africa/Accra to match the app. If PostgreSQL will not
+restart afterwards, task 13 puts the old settings back by itself.
+
+
+----------------------------------------------------------------
+  IF SOMETHING GOES WRONG
+----------------------------------------------------------------
+
+The browser says it cannot reach the API server
+    The Django window was closed, or Django stopped with an error.
+    Double-click Start NISDAS.bat again. If Django cannot start, the
+    launcher says so and does not open the browser: read the last
+    lines in the window called "NISDAS Django API" for the reason.
+
+PostgreSQL will not start
+    Press 10 to see why - it prints the server's own log. Then
+    right-click NISDAS.bat, Run as administrator, and press 11.
+
+You have lost the postgres password
+    Right-click NISDAS.bat, Run as administrator, press 12.
+
+A menu task says it needs administrator rights
+    Close the window. Right-click NISDAS.bat and choose
+    "Run as administrator".
+
+Uploaded PDFs or photographs are not being read
+    Press 5. It installs the readers and then prints exactly which
+    formats the server can handle.

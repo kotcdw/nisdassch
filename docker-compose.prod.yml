@@ -1,0 +1,112 @@
+# Production stack for NISDAS SMS v2 — Django + PostgreSQL + nginx
+# Usage on a VPS:
+#   1. Clone the repo
+#   2. Copy .env.production.example → .env and fill in real values
+#   3. Build the frontend on your dev machine (npm run build), commit frontend/dist/
+#      OR run the frontend build in the "web" container (add it to the Dockerfile).
+#   4. docker compose -f docker-compose.prod.yml up -d --build
+#   5. docker compose -f docker-compose.prod.yml exec web python manage.py migrate
+#   6. docker compose -f docker-compose.prod.yml exec web python manage.py seed_initial_data
+#
+# nginx terminates TLS (point /etc/nginx/conf.d at certbot's certs).
+# For a quick test: docker compose up without nginx exposes :8000 directly.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nisdas_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-nisdas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nisdas}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-nisdas}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-nisdas_prod}
+      REDIS_URL: redis://redis:6379/1
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media:/app/media
+      - staticfiles:/app/staticfiles
+      - ./frontend/dist:/app/frontend/dist:ro
+    expose:
+      - "8000"
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py collectstatic --noinput &&
+             gunicorn nisdas.wsgi:application
+             --bind 0.0.0.0:8000
+             --workers 3
+             --threads 2
+             --access-logfile -
+             --error-logfile -"
+
+  backup:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-nisdas}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-nisdas_prod}
+      BACKUP_DIR: /backups
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - backups:/backups
+    entrypoint: ["sh", "-c"]
+    # Cron that runs the backup command once a day at 02:00 server time.
+    command: |
+      "apt-get update >/dev/null 2>&1 && apt-get install -y --no-install-recommends postgresql-client cron >/dev/null 2>&1 &&
+       echo '0 2 * * * cd /app && python manage.py backup_database >> /var/log/backup.log 2>&1' > /etc/cron.d/nisdas-backup &&
+       chmod 0644 /etc/cron.d/nisdas-backup && crontab /etc/cron.d/nisdas-backup &&
+       touch /var/log/backup.log &&
+       (cron -f &
+        tail -f /var/log/backup.log)"
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/letsencrypt:ro
+      - staticfiles:/srv/static:ro
+      - media:/srv/media:ro
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  media:
+  staticfiles:
+  backups:
+  redisdata:

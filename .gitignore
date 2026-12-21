@@ -1,0 +1,57 @@
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+.mypy_cache/
+.ruff_cache/
+
+# ── Django ──
+db.sqlite3
+db.sqlite3-journal
+*.log
+media/
+staticfiles/
+
+# ── IDE / OS ──
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ── Node ──
+node_modules/
+frontend/dist/
+frontend-build.log
+npm-debug.log*
+
+# ── Env / secrets ──
+.env
+.env.*
+!.env.production.example
+!.env.*.example
+
+# ── Backups and dumps ──
+backups/
+*.sql
+*.dump
+*.tar
+*.tgz
+*.zip
+
+# ── Our temp/scratch folders ──
+_to_delete/
+Claude outputs/
+Intelligent+Analytics+Dashboard.tar/
+kotcdw-NISDASSMS-PHP-backup-*.tar.gz
+
+# ── Generated specs ──
+openapi.json
+
+# ── Frontend build cache ──
+.vite/

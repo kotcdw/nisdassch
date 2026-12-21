@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "NISDAS School Management System",
+  "short_name": "NISDAS",
+  "description": "Naylor International S.D.A School management system — admissions, attendance, exams, fees, SMS and family portal.",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#121f5c",
+  "background_color": "#f3f5f9",
+  "categories": ["education", "productivity"],
+  "icons": [
+    { "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Take attendance", "short_name": "Attendance", "url": "/attendance", "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Timetable", "url": "/timetable", "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Family portal", "short_name": "Portal", "url": "/portal", "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

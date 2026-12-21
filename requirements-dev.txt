@@ -1,0 +1,14 @@
+# Dev-only tools for security + quality audits.
+# Install with: python -m pip install -r requirements-dev.txt
+
+# OWASP A06 — dependency vulnerability scanner (reads from PyPI's OSV DB)
+pip-audit>=2.7
+
+# Static analysis for Python — catches a swathe of A03 and A05 issues
+bandit>=1.7
+
+# Fast linter (optional but useful)
+ruff>=0.5
+
+# Load-testing for simple capacity checks
+locust>=2.27

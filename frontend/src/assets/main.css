@@ -1,0 +1,123 @@
+@import './tokens.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { color: var(--nis-ink); background: var(--nis-bg); font-family: var(--nis-font-body); }
+h1, h2, h3, .font-display { font-family: var(--nis-font-display); }
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-xl px-4 py-2.5 font-semibold text-white transition disabled:opacity-60;
+    background: var(--nis-grad-primary); box-shadow: var(--nis-shadow-primary);
+  }
+  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); }
+  .btn-white {
+    @apply inline-flex items-center justify-center rounded-lg bg-white px-4 py-2.5 font-semibold text-brand-700 shadow-sm ring-1 ring-black/5 transition hover:bg-brand-50;
+  }
+  .field {
+    @apply block w-full rounded-xl border-0 px-3 py-2.5 ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-brand-600 placeholder:text-slate-400;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-semibold text-slate-700;
+  }
+  .card {
+    @apply rounded-xl bg-white p-5 shadow-sm ring-1 ring-black/5;
+  }
+  .kpi-card {
+    @apply flex flex-col rounded-xl bg-white/90 p-5 backdrop-blur ring-1 ring-black/5 transition hover:ring-brand-500/40 hover:shadow;
+  }
+}
+
+.hero-gradient {
+  background: linear-gradient(135deg, var(--hero-from), var(--hero-via), var(--hero-to));
+}
+
+
+/* ───────── Refined scrollbars (light surfaces) ─────────
+   Thin, track-less, pill thumb; subtle at rest, stronger on hover.
+   Dark sidebar has its own variant in Sidebar.vue. */
+.app-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 29, 76, .18) transparent;
+}
+.app-scroll:hover { scrollbar-color: rgba(15, 29, 76, .32) transparent; }
+.app-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.app-scroll::-webkit-scrollbar-track { background: transparent; }
+.app-scroll::-webkit-scrollbar-thumb {
+  background: rgba(15, 29, 76, .18);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.app-scroll::-webkit-scrollbar-thumb:hover { background: rgba(15, 29, 76, .34); background-clip: padding-box; }
+.app-scroll::-webkit-scrollbar-button { display: none; height: 0; }
+
+
+/* ═══════════════════ NISDAS UI component layer ═══════════════════
+   Framework-agnostic classes shared by the public site and the app. */
+.ui-eyebrow { display:inline-block; font-size:12px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; color:var(--nis-green); }
+.ui-h1 { font-family:var(--nis-font-display); font-weight:800; color:var(--nis-navy); letter-spacing:-.4px; line-height:1.1; font-size:clamp(28px, 3.6vh, 38px); }
+.ui-h2 { font-family:var(--nis-font-display); font-weight:800; color:var(--nis-navy); font-size:18px; line-height:1.2; }
+.ui-lead { color:var(--nis-ink-2); line-height:1.6; }
+
+.ui-card { background:var(--nis-surface); border:1px solid var(--nis-line); border-radius:var(--nis-r-lg); box-shadow:var(--nis-shadow-md); }
+.ui-card-navy { background:var(--nis-grad-navy); color:#fff; border-radius:var(--nis-r-lg); box-shadow:var(--nis-shadow-lg); }
+
+.ui-field { display:flex; flex-direction:column; gap:6px; }
+.ui-label { font-size:13.5px; font-weight:700; color:var(--nis-ink-2); display:flex; align-items:center; gap:6px; }
+.ui-label em { color:var(--nis-danger); font-style:normal; }
+.ui-opt { font-weight:500; font-size:12px; color:var(--nis-muted); background:var(--nis-bg); border-radius:var(--nis-r-pill); padding:1px 8px; }
+.ui-input, .ui-select, .ui-textarea { font:inherit; font-size:15px; color:var(--nis-ink); background:#fff; border:1.5px solid var(--nis-line-2); border-radius:var(--nis-r-md); padding:0 14px; height:var(--nis-control-h); width:100%; transition:border-color .15s, box-shadow .15s; }
+.ui-textarea { height:auto; padding:10px 14px; resize:vertical; min-height:62px; line-height:1.45; }
+.ui-input:hover, .ui-select:hover, .ui-textarea:hover { border-color:#b9c2d3; }
+.ui-input:focus, .ui-select:focus, .ui-textarea:focus { outline:none; border-color:var(--nis-royal); box-shadow:var(--nis-ring); }
+.ui-input::placeholder, .ui-textarea::placeholder { color:var(--nis-placeholder); }
+.ui-select-wrap { position:relative; } .ui-select-wrap .ui-select { appearance:none; padding-right:40px; cursor:pointer; }
+.ui-select-wrap svg { position:absolute; right:14px; top:50%; transform:translateY(-50%); color:var(--nis-muted); pointer-events:none; }
+.ui-hint { font-size:12.5px; color:var(--nis-muted); }
+.ui-err { font-size:12.5px; color:var(--nis-danger); font-weight:600; }
+.is-invalid .ui-input, .is-invalid .ui-select, .is-invalid .ui-textarea { border-color:var(--nis-danger-line); }
+.is-invalid .ui-input:focus { box-shadow:var(--nis-ring-danger); border-color:var(--nis-danger-line); }
+
+.ui-btn { display:inline-flex; align-items:center; justify-content:center; gap:10px; height:var(--nis-control-h); padding:0 20px; border-radius:var(--nis-r-md); font-weight:700; font-size:14.5px; text-decoration:none; cursor:pointer; transition:transform .15s, box-shadow .15s, background .15s, color .15s; border:0; font-family:var(--nis-font-body); }
+.ui-btn:disabled { opacity:.6; cursor:default; box-shadow:none; }
+.ui-btn-primary { color:#fff; background:var(--nis-grad-primary); box-shadow:var(--nis-shadow-primary); }
+.ui-btn-primary:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 16px 32px rgba(27,47,134,.38); }
+.ui-btn-ghost { color:var(--nis-ink-2); background:#fff; border:1.5px solid var(--nis-line-2); }
+.ui-btn-ghost:hover:not(:disabled) { background:var(--nis-bg); color:var(--nis-navy); }
+.ui-btn-green { color:#fff; background:var(--nis-grad-green); box-shadow:0 10px 22px rgba(31,122,77,.28); }
+.ui-btn-green:hover:not(:disabled) { transform:translateY(-1px); }
+.ui-btn-link { color:var(--nis-brand); background:transparent; padding:0 6px; height:auto; }
+.ui-btn-link:hover { text-decoration:underline; }
+.ui-spin { width:20px; height:20px; border-radius:50%; border:2.5px solid rgba(255,255,255,.35); border-top-color:#fff; animation:ui-rot .7s linear infinite; }
+@keyframes ui-rot { to { transform:rotate(360deg) } }
+
+.ui-alert { display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border-radius:var(--nis-r-md); font-size:13.5px; line-height:1.45; }
+.ui-alert-danger { background:var(--nis-danger-soft); border:1px solid #f5c2c0; color:#9a1c12; }
+.ui-alert-success { background:var(--nis-green-soft); border:1px solid #bfe3cf; color:#145a37; }
+.ui-alert-warning { background:var(--nis-warning-soft); border:1px solid #f5d7a8; color:var(--nis-warning); }
+
+.ui-check { display:flex; gap:12px; align-items:flex-start; padding:12px 16px; border-radius:var(--nis-r-md); background:var(--nis-surface-2); border:1px solid var(--nis-line); cursor:pointer; position:relative; }
+.ui-check input { position:absolute; opacity:0; width:0; height:0; }
+.ui-check .box { width:22px; height:22px; border-radius:7px; border:1.5px solid var(--nis-line-2); background:#fff; display:grid; place-items:center; color:#fff; flex-shrink:0; margin-top:1px; transition:background .15s, border-color .15s; }
+.ui-check input:checked + .box { background:var(--nis-green); border-color:var(--nis-green); }
+.ui-check input:focus-visible + .box { box-shadow:0 0 0 4px rgba(31,122,77,.2); }
+.ui-check .txt { font-size:13.5px; color:var(--nis-ink-2); line-height:1.55; }
+.ui-check .txt a { color:var(--nis-brand); font-weight:600; text-decoration:underline; }
+.ui-check.is-invalid { border-color:var(--nis-danger-line); background:#fff7f7; }
+
+.ui-badge { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 10px; border-radius:var(--nis-r-pill); font-size:12px; font-weight:700; }
+.ui-badge-green { background:var(--nis-green-soft); color:var(--nis-green); }
+.ui-badge-navy { background:var(--nis-brand-soft); color:var(--nis-brand); }
+.ui-badge-amber { background:var(--nis-warning-soft); color:var(--nis-warning); }
+.ui-badge-grey { background:var(--nis-bg); color:var(--nis-muted); }
+
+/* numbered section head */
+.ui-sec-head { display:flex; gap:12px; align-items:center; }
+.ui-sec-n { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; flex-shrink:0; font-weight:800; font-size:13px; color:#fff; background:var(--nis-grad-primary); box-shadow:0 6px 14px rgba(27,47,134,.3); }
+
+/* key / value summary list (review screens, detail panels) */
+.ui-kv { display:grid; grid-template-columns:minmax(120px, 36%) 1fr; gap:8px 16px; font-size:14px; }
+.ui-kv dt { color:var(--nis-muted); } .ui-kv dd { color:var(--nis-ink); font-weight:600; }
