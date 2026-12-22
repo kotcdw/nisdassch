@@ -242,6 +242,17 @@ else:
 
 MESSAGE_STORAGE = 'django.contrib.messages.storage.session.SessionStorage'
 
+# ───── Account lockout policy (OWASP A07/A09) ─────
+# Enforced in production (DEBUG=False). Disabled by default in DEBUG so local
+# testing does not lock you out for 30 minutes after a few wrong passwords.
+# Override explicitly with LOCKOUT_ENFORCED=True (or False) if you need the
+# opposite behaviour in one environment.
+_lockout_env = os.environ.get('LOCKOUT_ENFORCED')
+if _lockout_env is None:
+    LOCKOUT_ENFORCED = not DEBUG
+else:
+    LOCKOUT_ENFORCED = _lockout_env.lower() in ('1', 'true', 'yes', 'on')
+
 # Production security (active when DEBUG is false and the site is served
 # under a real host name - see LOCAL_ONLY above)
 if _force_https:
