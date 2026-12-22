@@ -1263,6 +1263,56 @@ END
     Pause-Menu
 }
 
+# ─────────────────────── 16. Stop NISDAS ──────────────────────
+
+function Invoke-StopApp {
+    Title 'Stop NISDAS (Django, Vite, Docker dev stack)'
+    Write-Host ''
+
+    # Stop Django (port 8000)
+    try {
+        $djc = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+        if ($djc) {
+            $djc | ForEach-Object {
+                $pid = $_.OwningProcess
+                try { Stop-Process -Id $pid -Force -ErrorAction Stop; Write-Host "  Stopped Django on :8000 (PID $pid)" -ForegroundColor Green } catch { }
+            }
+        } else { Write-Host '  Nothing listening on :8000.' -ForegroundColor Gray }
+    } catch { Write-Host "  Could not probe :8000 ($_)" -ForegroundColor Yellow }
+
+    # Stop Vite (port 5173)
+    try {
+        $vtc = Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue
+        if ($vtc) {
+            $vtc | ForEach-Object {
+                $pid = $_.OwningProcess
+                try { Stop-Process -Id $pid -Force -ErrorAction Stop; Write-Host "  Stopped Vite on :5173 (PID $pid)" -ForegroundColor Green } catch { }
+            }
+        } else { Write-Host '  Nothing listening on :5173.' -ForegroundColor Gray }
+    } catch { Write-Host "  Could not probe :5173 ($_)" -ForegroundColor Yellow }
+
+    # Stop Docker dev stack (keeps data, just stops containers)
+    $compose = Join-Path $Root 'docker-compose.dev.yml'
+    if (Test-Path $compose) {
+        if (Get-Command docker -ErrorAction SilentlyContinue) {
+            Push-Location $Root
+            try {
+                Write-Host '  Stopping Docker dev stack (Postgres + Redis) ...' -ForegroundColor White
+                & docker compose -f docker-compose.dev.yml stop 2>&1 | ForEach-Object { Write-Host "  $_" -ForegroundColor Gray }
+            } finally { Pop-Location }
+            Write-Host '  Docker containers stopped (data preserved).' -ForegroundColor Green
+        } else {
+            Write-Host '  Docker CLI not found - skipping container stop.' -ForegroundColor Yellow
+        }
+    }
+
+    Write-Host ''
+    Write-Host '  All NISDAS processes stopped. Separate Django/Vite windows may' -ForegroundColor Green
+    Write-Host '  still be open on screen - close them by hand; they are no longer' -ForegroundColor Green
+    Write-Host '  running anything.' -ForegroundColor Green
+    Pause-Menu
+}
+
 function Show-Menu {
     Clear-Host
     Write-Host ''
@@ -1295,6 +1345,7 @@ function Show-Menu {
     Write-Host '    12  Reset the postgres password          (needs administrator)'
     Write-Host '    13  Tighten the PostgreSQL settings      (needs administrator)'
     Write-Host '    15  Fix the FATAL `kotc` log errors on port 5432'
+    Write-Host '    16  Stop NISDAS            (closes Django, Vite, Docker dev stack)'
     Write-Host ''
     Write-Host '     Q  Quit'
     Write-Host ''
@@ -1324,6 +1375,7 @@ do {
         '13' { Invoke-HardenPostgres }
         '14' { Invoke-ToggleAutoStart }
         '15' { Invoke-FixKotcRole }
+        '16' { Invoke-StopApp }
         'Q'  { }
         default { Write-Host '   Not a choice on the menu.' -ForegroundColor Yellow; Start-Sleep -Seconds 1 }
     }
