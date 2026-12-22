@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter, useRoute, RouterLink } from 'vue-router'
 import ApplyView from '@/views/ApplyView.vue'
+import SignInView from '@/views/SignInView.vue'
 import AlertSignupModal from '@/components/public/AlertSignupModal.vue'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/lib/api'
@@ -11,8 +12,12 @@ const router = useRouter()
 const route = useRoute()
 const menuOpen = ref(false)
 const applyOpen = ref(false)
-function openApply() { applyOpen.value = true; menuOpen.value = false; document.documentElement.classList.add('body-noscroll') }
-function closeApply() { applyOpen.value = false; document.documentElement.classList.remove('body-noscroll') }
+const signinOpen = ref(false)
+function openApply() { applyOpen.value = true; signinOpen.value = false; menuOpen.value = false }
+function closeApply() { applyOpen.value = false }
+function toggleApply() { if (!applyOpen.value) signinOpen.value = false; applyOpen.value = !applyOpen.value; menuOpen.value = false }
+function toggleSignin() { if (!signinOpen.value) applyOpen.value = false; signinOpen.value = !signinOpen.value; menuOpen.value = false }
+function closeSignin() { signinOpen.value = false }
 // Escape key does NOT close the Admission drawer — user must click the × to close (data is persisted)
 const alertsOpen = ref(false)
 
@@ -22,7 +27,6 @@ const school = ref<{ name: string; motto: string; phone: string; email: string; 
 const term = ref<{ name: string; year: string } | null>(null)
 
 onMounted(async () => {
-  if (route.query.apply === '1') openApply()
   if (route.query.signin === '1' && !auth.isAuthenticated) {
     const next = typeof route.query.next === 'string' ? route.query.next : ''
     router.replace({ name: 'signin', query: next ? { next } : {} })
@@ -38,9 +42,7 @@ onMounted(async () => {
 
 function signInClick() {
   if (auth.isAuthenticated) { router.push('/dashboard'); return }
-  menuOpen.value = false
-  const next = typeof route.query.next === 'string' ? route.query.next : ''
-  router.push({ name: 'signin', query: next ? { next } : {} })
+  toggleSignin()
 }
 
 const steps = [
@@ -74,7 +76,7 @@ const steps = [
           <span class="nis-divider" aria-hidden="true"></span>
           <div class="nis-actions">
             <button class="nis-btn nis-btn-outline" @click="signInClick">{{ auth.isAuthenticated ? 'Open app' : 'Sign in' }}</button>
-            <button class="nis-btn nis-btn-white" @click="openApply">Apply</button>
+            <button class="nis-btn nis-btn-white" @click="toggleApply">Apply</button>
             <button class="nis-burger" :aria-expanded="menuOpen" aria-label="Menu" @click="menuOpen = !menuOpen">
               <svg v-if="!menuOpen" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
               <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -105,10 +107,9 @@ const steps = [
       <!-- hp-hero-shade: exact vertical gradient from nisdas.com -->
       <div class="absolute inset-0"
         style="background: linear-gradient(rgba(8,12,38,0.6) 0%, rgba(8,12,38,0.66) 50%, rgba(8,12,38,0.85) 100%)"></div>
-      <!-- hp-hero-inner with radial glow behind heading -->
+      <!-- hp-hero-inner: centered brand, Apply + Sign in CTAs -->
       <div class="relative min-h-[660px] grid place-items-center px-6">
         <div class="relative">
-          <!-- radial glow (hp-hero-inner::before) -->
           <div class="absolute pointer-events-none"
             style="inset:-45% -28%; background: radial-gradient(rgba(8,12,38,0.7) 0%, rgba(8,12,38,0.32) 48%, transparent 72%); filter: blur(12px); z-index:-1"></div>
           <h1 class="text-white text-center relative z-10"
@@ -290,20 +291,35 @@ const steps = [
     <AlertSignupModal :open="alertsOpen" @close="alertsOpen = false" />
   </div>
   
-    <!-- Admission form drawer — opens on any Apply button or /apply redirect -->
+    <!-- Admission popover — opens from the header "Apply" button -->
     <Teleport to="body">
-      <Transition name="fade">
-        <div v-if="applyOpen" class="apply-backdrop"></div>
-      </Transition>
-      <Transition name="slide">
-        <aside v-if="applyOpen" class="apply-drawer" role="dialog" aria-label="Admission application" aria-modal="true">
-          <header class="apply-drawer-head">
-            <h3>Admission application<small class="apply-saved" title="Your progress is kept here until you submit">Your progress is saved</small></h3>
-            <button type="button" class="apply-drawer-close" aria-label="Close" @click="closeApply"><i class="fa-solid fa-xmark"></i></button>
+      <Transition name="popdown">
+        <aside v-if="applyOpen" class="admission-popover" role="dialog" aria-label="Admission application">
+          <header class="apply-drawer-brand">
+            <div class="adb-top">
+              <div class="adb-logo"><img src="/img/app-logo.png" alt="NISDAS" /></div>
+              <div class="adb-name">
+                <span class="adb-school">NISDAS <span class="adb-crumb">· Admission</span></span>
+                <span class="adb-sub">Your progress is saved · Naylor International S.D.A School</span>
+              </div>
+              <button type="button" class="apply-drawer-close" aria-label="Close" @click="closeApply"><i class="fa-solid fa-xmark"></i></button>
+            </div>
           </header>
-          <div class="apply-drawer-body">
+          <div class="apply-popover-body">
             <ApplyView embed @close="closeApply" />
           </div>
+        </aside>
+      </Transition>
+    </Teleport>
+
+
+
+    <!-- Sign-in popover — opens from the header "Sign in" button -->
+    <Teleport to="body">
+      <Transition name="popdown">
+        <aside v-if="signinOpen && !auth.isAuthenticated" class="signin-popover" role="dialog" aria-label="Sign in">
+          <button type="button" class="apply-drawer-close signin-popover-close" aria-label="Close" @click="closeSignin"><i class="fa-solid fa-xmark"></i></button>
+          <SignInView embed @close="closeSignin" />
         </aside>
       </Transition>
     </Teleport>
@@ -412,6 +428,14 @@ const steps = [
 .apply-drawer { position:fixed; top:0; right:0; bottom:0; width:min(680px, 100vw); background:#fff; z-index:61; box-shadow:-20px 0 60px rgba(8,12,38,.25); display:flex; flex-direction:column; transform:translateX(100%); animation:appslide .22s cubic-bezier(.2,.8,.25,1) forwards; }
 @keyframes appslide { to { transform:translateX(0); } }
 .apply-drawer-head { display:flex; align-items:center; justify-content:space-between; padding:18px 22px; border-bottom:1px solid #eef1f5; flex-shrink:0; }
+.apply-drawer-brand { padding:12px 18px; border-bottom:1px solid #eef1f5; flex-shrink:0; background:#fff; }
+.adb-top { display:flex; align-items:center; gap:12px; }
+.adb-logo { width:36px; height:36px; border-radius:8px; background:#fff; display:grid; place-items:center; flex-shrink:0; overflow:hidden; border:1px solid #e4e7ec; }
+.adb-logo img { width:100%; height:100%; object-fit:contain; padding:2px; }
+.adb-name { flex:1; display:flex; flex-direction:column; min-width:0; }
+.adb-school { font-size:14px; font-weight:800; color:#0f1724; letter-spacing:-.2px; line-height:1.2; }
+.adb-crumb { font-weight:600; color:#5b6478; font-size:12.5px; }
+.adb-sub { font-size:11px; color:#8a93a6; font-weight:500; margin-top:2px; }
 
 .apply-saved { display:block; font-size:10.5px; font-weight:600; color:#1f7a4d; margin-top:4px; letter-spacing:.3px; text-transform:uppercase; }
 .apply-drawer-head h3 { font-size:20px; font-weight:800; color:#0f1724; margin:0; letter-spacing:-.3px; }
@@ -420,4 +444,51 @@ const steps = [
 .apply-drawer-body { flex:1; overflow-y:auto; overflow-x:hidden; }
 .body-noscroll { overflow:hidden; }
 @media (max-width: 760px) { .apply-drawer { width:100vw; } }
+
+.signin-drawer {
+  width: min(440px, 100vw) !important;
+  top: 90px !important;
+  bottom: auto !important;
+  right: 24px !important;
+  height: auto !important;
+  max-height: calc(100vh - 110px);
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(8,12,38,.30) !important;
+}
+@media (max-width: 480px) {
+  .signin-drawer {
+    width: 100vw !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    max-height: 100vh;
+    border-radius: 0 !important;
+  }
+}
+
+
+
+/* ── Sign-in popover — floats right under header, no backdrop ───────── */
+.signin-popover { position:fixed; top:72px; right:24px; width:min(420px, 92vw); max-height:calc(100vh - 100px); overflow-y:auto; background:#fff; border-radius:14px; box-shadow: 0 24px 60px rgba(8,12,38,.30); z-index:70; }
+.signin-popover::before { content:''; position:absolute; top:-9px; right:112px; width:16px; height:16px; background:#fff; transform:rotate(45deg); box-shadow: -2px -2px 4px rgba(8,12,38,.06); }
+.signin-popover-close { position:absolute; top:12px; right:12px; z-index:2; }
+.popdown-enter-active, .popdown-leave-active { transition: opacity .15s, transform .18s cubic-bezier(.2,.8,.25,1); }
+.popdown-enter-from, .popdown-leave-to { opacity:0; transform: translateY(-10px) scale(.98); transform-origin: top right; }
+@media (max-width: 760px) {
+  .signin-popover { top:64px; right:8px; left:8px; width:auto; max-width:none; }
+  .signin-popover::before { right:76px; }
+}
+
+
+/* ── Admission popover — floating under the header, same pattern as sign-in ─── */
+.admission-popover { position:fixed; top:72px; right:24px; width:min(680px, 92vw); max-height:calc(100vh - 100px); overflow:hidden; background:#fff; border-radius:14px; box-shadow: 0 24px 60px rgba(8,12,38,.30); z-index:70; display:flex; flex-direction:column; }
+.admission-popover::before { content:''; position:absolute; top:-9px; right:50px; width:16px; height:16px; background:#fff; transform:rotate(45deg); box-shadow: -2px -2px 4px rgba(8,12,38,.06); z-index:1; }
+.admission-popover .apply-drawer-brand { position:relative; z-index:2; flex-shrink:0; }
+.apply-popover-body { flex:1; overflow-y:auto; overflow-x:hidden; }
+@media (max-width: 760px) {
+  .admission-popover { top:64px; right:8px; left:8px; width:auto; max-width:none; }
+  .admission-popover::before { right:30px; }
+}
+
 </style>

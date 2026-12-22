@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
+const props = defineProps<{ embed?: boolean }>()
+const emit = defineEmits<{ (e: 'close'): void }>()
+
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -75,7 +78,7 @@ async function submit() {
     twoFactorSetup.value = true
     return
   }
-  if (ok) { router.push(landing()); return }
+  if (ok) { if (props.embed) emit('close'); router.push(landing()); return }
   shake.value = false; requestAnimationFrame(() => (shake.value = true))
 }
 
@@ -92,7 +95,7 @@ async function confirmEnrollment() {
 function finishEnrollment() {
   twoFactorSetup.value = false
   recoveryCodes.value = null
-  router.push(landing())
+  if (props.embed) emit('close'); router.push(landing())
 }
 
 function cancelEnrollment() {
@@ -116,7 +119,7 @@ function copyRecovery() {
 async function verifyTotp() {
   if (totpCode.value.replace(/\D/g, '').length < 6 && totpCode.value.length < 10) return
   const ok = await auth.verifyTotp(totpCode.value.trim())
-  if (ok) { router.push(landing()); return }
+  if (ok) { if (props.embed) emit('close'); router.push(landing()); return }
   shake.value = false; requestAnimationFrame(() => (shake.value = true))
 }
 
@@ -164,7 +167,7 @@ async function sendSms() {
 async function verifySms() {
   if (code.value.replace(/\D/g, '').length < 6) { auth.error = 'Enter the 6-digit code from the SMS.'; return }
   const ok = await auth.otpVerify(phoneE164.value, code.value, remember.value)
-  if (ok) { router.push(landing()); return }
+  if (ok) { if (props.embed) emit('close'); router.push(landing()); return }
   shake.value = false; requestAnimationFrame(() => (shake.value = true))
 }
 watch(code, (v) => { if (v.replace(/\D/g, '').length === 6 && !auth.loading) verifySms() })
@@ -182,14 +185,14 @@ onBeforeUnmount(() => window.clearInterval(cd))
 
 // If already signed in, bounce to the right landing straight away.
 if (auth.isAuthenticated) {
-  router.replace(landing())
+  if (props.embed) emit('close'); router.replace(landing())
 }
 </script>
 
 <template>
-  <div class="signin-page">
+  <div class="signin-page" :class="{ embed: props.embed }">
     <!-- LEFT: brand with cover photo -->
-    <aside class="brand">
+    <aside v-if="!props.embed" class="brand">
       <div class="brand-top">
         <div class="logo-badge"><i class="fa-solid fa-graduation-cap"></i></div>
         <span class="brand-name">NISDAS</span>
@@ -207,7 +210,7 @@ if (auth.isAuthenticated) {
 
     <!-- RIGHT: form -->
     <section class="form-side">
-      <RouterLink to="/" class="cancel-up" aria-label="Back to home"><i class="fa-solid fa-xmark"></i></RouterLink>
+      <RouterLink v-if="!props.embed" to="/" class="cancel-up" aria-label="Back to home"><i class="fa-solid fa-xmark"></i></RouterLink>
 
       <div class="form-card" :class="{ shake }">
         <h1>Sign in to NISDAS</h1>
@@ -390,6 +393,7 @@ if (auth.isAuthenticated) {
         <div class="apply-row">
           <span>New family at NISDAS?</span>
           <RouterLink to="/apply" class="apply-link">Apply for admission <i class="fa-solid fa-arrow-right"></i></RouterLink>
+          <a href="https://wa.me/233000000000?text=Hi%2C%20I%20am%20having%20trouble%20signing%20in%20to%20NISDAS" target="_blank" rel="noopener" class="help-link"><i class="fa-brands fa-whatsapp"></i> Having trouble? Message the admissions office</a>
         </div>
       </div>
 
@@ -439,27 +443,27 @@ if (auth.isAuthenticated) {
 .cancel-up { position: absolute; top: 20px; right: 24px; width: 36px; height: 36px; border-radius: 10px; background: #fff; color: var(--nis-muted); display: grid; place-items: center; text-decoration: none; border: 1px solid var(--nis-line); transition: color .15s, border-color .15s; }
 .cancel-up:hover { color: var(--nis-navy); border-color: var(--nis-ink-2); }
 
-.form-card { width: 100%; max-width: 440px; background: #fff; border-radius: 20px; padding: 36px 40px 32px; box-shadow: 0 24px 50px rgba(15,23,42,.08); }
+.form-card { width: 100%; max-width: 440px; background: #fff; border-radius: 16px; padding: 36px 40px 32px; box-shadow: 0 10px 40px rgba(15,23,64,.08); }
 .form-card.shake { animation: shake .36s ease; }
 @keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
-.form-card h1 { font-size: 24px; font-weight: 800; color: var(--nis-navy); margin: 0 0 20px; letter-spacing: -0.4px; text-align: center; }
+.form-card h1 { font-size: 22px; font-weight: 800; color: var(--nis-navy); margin: 0 0 24px; letter-spacing: -0.3px; text-align: center; }
 
-.modes { display: grid; grid-template-columns: 1fr 1fr; background: #f1f5f9; border-radius: 10px; padding: 4px; margin-bottom: 22px; }
-.modes button { background: transparent; border: 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--nis-muted); padding: 10px 12px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background .15s, color .15s, box-shadow .15s; }
-.modes button.on { background: #fff; color: var(--nis-navy); box-shadow: 0 2px 6px rgba(15,23,42,.08); }
+.modes { display: grid; grid-template-columns: 1fr 1fr; background: transparent; border-bottom: 1px solid #e4e7ec; padding: 0; margin-bottom: 26px; }
+.modes button { background: transparent; border: 0; font: inherit; font-size: 13px; font-weight: 700; color: #5b6478; padding: 12px 8px; border-radius: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: color .15s, border-color .15s; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.modes button.on { background: transparent; color: #1f7a4d; border-bottom-color: #1f7a4d; box-shadow: none; }
 
-.field { margin-bottom: 14px; }
-.field label { display: block; font-size: 12px; font-weight: 700; color: var(--nis-ink-2); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .5px; }
+.field { margin-bottom: 14px; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.field label { display: block; font-size: 12.5px; font-weight: 600; color: #5b6478; margin-bottom: 6px; text-transform: none; letter-spacing: 0; }
 .input-wrap { position: relative; }
-.lead-ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--nis-muted); font-size: 13px; pointer-events: none; }
-.input-wrap input { width: 100%; height: 44px; padding: 0 44px 0 38px; border: 1.5px solid var(--nis-line-2); border-radius: 10px; font: inherit; font-size: 14px; color: var(--nis-ink); background: #fff; transition: border-color .15s, box-shadow .15s; }
-.input-wrap input:focus { outline: 2px solid rgba(35,64,176,.2); border-color: var(--nis-royal); }
+.lead-ic { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); color: #8a93a6; font-size: 13px; pointer-events: none; }
+.input-wrap input { width: 100%; height: 40px; padding: 0 40px 0 34px; border: 0; border-bottom: 1px solid #e4e7ec; border-radius: 0; background: transparent; font: inherit; font-size: 14.5px; color: var(--nis-ink); transition: border-color .15s; }
+.input-wrap input:focus { outline: none; border-bottom: 2px solid #2340b0; padding-bottom: 0; }
 .eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; color: var(--nis-muted); cursor: pointer; display: grid; place-items: center; font-size: 13px; }
 .eye:hover { color: var(--nis-navy); background: #f1f5f9; }
 
 /* Phone number */
-.phone-input { display: flex; border: 1.5px solid var(--nis-line-2); border-radius: 10px; overflow: hidden; background: #fff; transition: border-color .15s; }
-.phone-input:focus-within { border-color: var(--nis-royal); outline: 2px solid rgba(35,64,176,.2); }
+.phone-input { display: flex; border: 0; border-bottom: 1px solid #e4e7ec; border-radius: 0; background: transparent; transition: border-color .15s; }
+.phone-input:focus-within { border-bottom: 2px solid #2340b0; }
 .phone-input .dial { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #f1f5f9; color: var(--nis-ink-2); font-size: 13.5px; font-weight: 600; border-right: 1.5px solid var(--nis-line-2); white-space: nowrap; }
 .phone-input .flag { display: inline-flex; flex-direction: column; width: 18px; height: 12px; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
 .phone-input .flag .s1 { background: #ce1126; height: 4px; }
@@ -472,11 +476,11 @@ if (auth.isAuthenticated) {
 .change-btn:hover { background: #f1f5f9; }
 
 /* Code box */
-.code-box { margin: 12px 0 16px; padding: 14px 16px; background: #f8fafc; border: 1px dashed var(--nis-line-2); border-radius: 10px; }
+.code-box { margin: 14px 0 18px; padding: 0; background: transparent; border: 0; border-radius: 0; }
 .code-box p { font-size: 12.5px; color: var(--nis-muted); margin: 0 0 10px; }
 .code-row { display: flex; gap: 8px; align-items: center; }
-.code-row input { flex: 1; height: 44px; text-align: center; letter-spacing: 8px; font-size: 18px; font-weight: 800; font-family: ui-monospace, 'SF Mono', Consolas, monospace; border: 1.5px solid var(--nis-line-2); border-radius: 10px; background: #fff; }
-.code-row input:focus { outline: 2px solid rgba(35,64,176,.2); border-color: var(--nis-royal); }
+.code-row input { flex: 1; height: 44px; text-align: center; letter-spacing: 8px; font-size: 18px; font-weight: 800; font-family: ui-monospace, 'SF Mono', Consolas, monospace; border: 0; border-bottom: 1px solid #e4e7ec; border-radius: 0; background: transparent; }
+.code-row input:focus { outline: none; border-bottom: 2px solid #2340b0; }
 .link-btn { background: transparent; border: 0; font: inherit; font-size: 12.5px; color: var(--nis-royal); font-weight: 700; cursor: pointer; padding: 6px 10px; }
 .link-btn:disabled { color: var(--nis-muted); cursor: not-allowed; }
 .link-btn:not(:disabled):hover { text-decoration: underline; }
@@ -490,22 +494,22 @@ if (auth.isAuthenticated) {
 .remember .knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .18s; }
 .remember input:checked ~ .track { background: var(--nis-royal); }
 .remember input:checked ~ .track .knob { transform: translateX(14px); }
-.forgot { font-size: 12.5px; font-weight: 700; color: var(--nis-royal); text-decoration: none; }
+.forgot { font-size: 12.5px; font-weight: 600; color: #1f7a4d; text-decoration: none; }
 .forgot:hover { text-decoration: underline; }
 
 /* Error */
 .err { background: #fdecec; color: #c62828; font-size: 12.5px; padding: 10px 14px; border-radius: 8px; margin: 0 0 12px; display: flex; gap: 8px; align-items: center; font-weight: 600; }
 
 /* Submit */
-.submit { width: 100%; height: 46px; border: 0; border-radius: 10px; background: linear-gradient(135deg, #2340b0, #1b2f86); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-shadow: 0 8px 20px rgba(27,47,134,.25); margin-top: 6px; transition: box-shadow .15s, transform .08s; }
-.submit:hover:not(:disabled) { box-shadow: 0 10px 24px rgba(27,47,134,.32); }
+.submit { width: 100%; height: 44px; border: 0; border-radius: 4px; background: #1f7a4d; color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-shadow: none; margin-top: 10px; transition: background .15s, transform .08s; }
+.submit:hover:not(:disabled) { background: #176139; }
 .submit:active { transform: translateY(1px); }
 .submit:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
 
 /* Apply hint */
 .apply-row { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--nis-line); display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .apply-row span { font-size: 12.5px; color: var(--nis-muted); }
-.apply-link { color: var(--nis-royal); font-size: 13.5px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.apply-link { color: #1f7a4d; font-size: 13.5px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .apply-link:hover { gap: 10px; }
 
 /* Transitions */
@@ -560,4 +564,18 @@ if (auth.isAuthenticated) {
 .rc-actions { display: flex; gap: 10px; }
 .rc-actions .btn-ghost { flex: 1; height: 44px; justify-content: center; }
 .rc-actions .submit { flex: 1; margin-top: 0; }
+
+/* Embed mode — rendered inside the Home-page drawer */
+.signin-page.embed { min-height: 0; background: transparent; display: block; padding: 0; }
+.signin-page.embed .form-side { padding: 16px 18px 20px; min-height: 0; justify-content: flex-start; }
+.signin-page.embed .form-card { box-shadow: none; border-radius: 0; padding: 8px 4px 4px; max-width: none; }
+.signin-page.embed .form-card > h1 { display: none; }
+
+.signin-page.embed .fine-print { margin-top: 12px; }
+
+
+.help-link { font-size: 12.5px; color: #5b6478; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-weight: 600; transition: color .15s; }
+.help-link:hover { color: #1f7a4d; }
+.help-link .fa-whatsapp { color: #25D366; font-size: 14px; }
+
 </style>

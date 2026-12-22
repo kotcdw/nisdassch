@@ -275,7 +275,13 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
 
         <div>
           <!-- ── STEP 1: Student ── -->
-          <form v-if="props.embed || step === 0" key="s0" class="pane" @submit.prevent="next" novalidate>
+          <form v-if="step === 0" key="s0" class="pane" @submit.prevent="next" novalidate>
+            <div v-if="props.embed" class="embed-step-dots">
+              <span class="esd-dot on"></span>
+              <span class="esd-dot"></span>
+              <span class="esd-dot"></span>
+              <span class="esd-label">Step 1 of 3 · Student</span>
+            </div>
             <div v-if="props.embed" class="embed-section-head">STUDENT INFORMATION</div>
             <h1>About the student</h1>
 
@@ -379,12 +385,18 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
 
             <div class="nav">
               <RouterLink v-if="!props.embed" to="/" class="btn-ghost">Cancel</RouterLink>
-              <button v-if="!props.embed" type="submit" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button>
+              <button type="submit" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button>
             </div>
           </form>
 
           <!-- ── STEP 2: Parent / Guardian ── -->
-          <form v-if="props.embed || step === 1" key="s1" class="pane" @submit.prevent="next" novalidate>
+          <form v-if="step === 1" key="s1" class="pane" @submit.prevent="next" novalidate>
+            <div v-if="props.embed" class="embed-step-dots">
+              <span class="esd-dot done"></span>
+              <span class="esd-dot on"></span>
+              <span class="esd-dot"></span>
+              <span class="esd-label">Step 2 of 3 · Parent / Guardian</span>
+            </div>
             <div v-if="props.embed" class="embed-section-head">PARENT / GUARDIAN INFORMATION</div>
             <h1>About you</h1>
 
@@ -514,13 +526,13 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
             </section>
 
             <div class="nav">
-              <button v-if="!props.embed" type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
-              <button v-if="!props.embed" type="submit" class="btn-primary">Review <i class="fa-solid fa-arrow-right"></i></button>
+              <button type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
+              <button type="submit" class="btn-primary">Review <i class="fa-solid fa-arrow-right"></i></button>
             </div>
           </form>
 
           <!-- ── STEP 3: Review & submit ── -->
-          <form v-if="props.embed || step === 2" key="s2" class="pane" @submit.prevent="submit" novalidate>
+          <form v-if="step === 2" key="s2" class="pane" @submit.prevent="submit" novalidate>
             
             <h1>Quick review</h1>
 
@@ -546,6 +558,13 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
               </article>
             </div>
 
+            <div v-if="props.embed" class="embed-step-dots">
+              <span class="esd-dot done"></span>
+              <span class="esd-dot done"></span>
+              <span class="esd-dot on"></span>
+              <span class="esd-label">Step 3 of 3 · Confirm &amp; submit</span>
+            </div>
+            <div v-if="props.embed" class="embed-section-head">CONFIRM &amp; SUBMIT</div>
             <label class="consent" :class="{ bad: show('consent') }">
               <input type="checkbox" v-model="form.consent" @change="touched.consent = true" />
               <span class="box"><i class="fa-solid fa-check"></i></span>
@@ -556,7 +575,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
             <Transition name="grow"><p v-if="serverError" class="server-err" role="alert">{{ serverError }}</p></Transition>
 
             <div class="nav">
-              <button v-if="!props.embed" type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
+              <button type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
               <button type="submit" class="btn-primary" :disabled="submitting">
                 <i v-if="submitting" class="fa-solid fa-circle-notch fa-spin"></i>
                 <i v-else class="fa-solid fa-paper-plane"></i>
@@ -786,7 +805,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
 /* ── Embed mode: drop the full-page chrome, render as a plain card ── */
 .apply-page.embed { min-height: 0; background: transparent; display: block; padding: 0; }
 .apply-page.embed .apply-shell { display: block; min-height: 0; grid-template-columns: 1fr; margin: 0; background: #fff; border-radius: 0; box-shadow: none; overflow: visible; }
-.apply-page.embed .form-side { padding: 28px 36px 32px; justify-content: flex-start; }
+.apply-page.embed .form-side { padding: 20px 28px 28px; justify-content: flex-start; }
 .apply-page.embed .pane { max-width: none; }
 .apply-page.embed .success-wrap { min-height: 0; padding: 48px 20px; background: transparent; }
 .apply-page.embed .success-card { box-shadow: 0 10px 40px rgba(15,23,64,0.08); }
@@ -919,4 +938,12 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
   padding-bottom: 8px; border-bottom: 2px solid #e4e7ec;
 }
 .apply-page.embed .pane + .pane { margin-top: 10px; }
+
+/* Embed-mode step dots — small, calm, matches NISDAS palette */
+.apply-page.embed .embed-step-dots { display:flex; align-items:center; gap:6px; margin: 2px 0 16px; }
+.apply-page.embed .embed-step-dots .esd-dot { width:8px; height:8px; border-radius:50%; background:#e4e7ec; }
+.apply-page.embed .embed-step-dots .esd-dot.on { background:#1f7a4d; box-shadow: 0 0 0 3px rgba(31,122,77,.15); }
+.apply-page.embed .embed-step-dots .esd-dot.done { background:#1f7a4d; }
+.apply-page.embed .embed-step-dots .esd-label { margin-left:8px; font-size:11.5px; font-weight:700; color:#5b6478; letter-spacing:.3px; text-transform:uppercase; }
+
 </style>
