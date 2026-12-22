@@ -4,7 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ embed?: boolean }>()
-const emit = defineEmits<{ (e: 'close'): void }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'apply'): void }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -203,7 +203,8 @@ if (auth.isAuthenticated) {
         <p>Sign in to manage your classes, track your child, record collections, or run reports — whichever your role calls for.</p>
       </div>
       <div class="brand-bottom">
-        <RouterLink to="/apply" class="brand-link"><i class="fa-regular fa-id-card"></i> New here? Apply for admission</RouterLink>
+        <button v-if="props.embed" type="button" class="brand-link brand-link-btn" @click="emit('apply')"><i class="fa-regular fa-id-card"></i> New here? Apply for admission</button>
+        <RouterLink v-else to="/apply" class="brand-link"><i class="fa-regular fa-id-card"></i> New here? Apply for admission</RouterLink>
         <small>Protected under Ghana's Data Protection Act, 2012</small>
       </div>
     </aside>
@@ -392,7 +393,8 @@ if (auth.isAuthenticated) {
 
         <div class="apply-row">
           <span>New family at NISDAS?</span>
-          <RouterLink to="/apply" class="apply-link">Apply for admission <i class="fa-solid fa-arrow-right"></i></RouterLink>
+          <button v-if="props.embed" type="button" class="apply-link" @click="emit('apply')">Apply for admission <i class="fa-solid fa-arrow-right"></i></button>
+          <RouterLink v-else to="/apply" class="apply-link">Apply for admission <i class="fa-solid fa-arrow-right"></i></RouterLink>
           <a href="https://wa.me/233000000000?text=Hi%2C%20I%20am%20having%20trouble%20signing%20in%20to%20NISDAS" target="_blank" rel="noopener" class="help-link"><i class="fa-brands fa-whatsapp"></i> Having trouble? Message the admissions office</a>
         </div>
       </div>
@@ -577,5 +579,8 @@ if (auth.isAuthenticated) {
 .help-link { font-size: 12.5px; color: #5b6478; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-weight: 600; transition: color .15s; }
 .help-link:hover { color: #1f7a4d; }
 .help-link .fa-whatsapp { color: #25D366; font-size: 14px; }
+
+
+.apply-link { background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; }
 
 </style>

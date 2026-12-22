@@ -339,11 +339,209 @@ usermod -aG docker $(whoami) 2>/dev/null || true
 }
 
 # ──────────────────────────────────────────────────────────
-# PHASES 3-5 — placeholders, built in a later session
+# PHASE 3 — Nginx + Let's Encrypt SSL
 # ──────────────────────────────────────────────────────────
-function Invoke-SetupProxy { Title 'Phase 3 — Nginx + SSL'; Info 'Coming next (reverse proxy + Let''s Encrypt).'; Pause-Menu }
-function Invoke-Deploy      { Title 'Phase 4 — Deploy app';   Info 'Coming next (upload + build + start).';  Pause-Menu }
-function Invoke-Verify      { Title 'Phase 5 — Verify';       Info 'Coming next (curl health + show logs).'; Pause-Menu }
+function Invoke-SetupProxy {
+    Title 'Phase 3 — Nginx reverse proxy + Let''s Encrypt SSL'
+    if (-not $Script:Config) { Err 'Run option 1 first (Configure).'; Pause-Menu; return }
+    if (-not (Ssh-Test)) { Pause-Menu; return }
+
+    $domain = $Script:Config.domain
+    $port   = $Script:Config.app_port
+    $appN   = $Script:Config.app_name
+
+    if (-not $domain) { Err 'No domain in config. Run option 1 and set a domain.'; Pause-Menu; return }
+
+    Write-Host ''
+    Info "Writing nginx site config for $domain → 127.0.0.1:$port ..."
+
+    # Build the config as a local string, then upload via ssh cat
+    $staticRoot = "$($Script:Config.remote_dir)/staticfiles"
+    $mediaRoot  = "$($Script:Config.remote_dir)/media"
+
+    $nginxConf = @"
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $domain www.$domain;
+    client_max_body_size 50M;
+
+    location /static/ {
+        alias $staticRoot/;
+        access_log off;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /media/ {
+        alias $mediaRoot/;
+        access_log off;
+        expires 7d;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:$port;
+        proxy_set_header Host `$host;
+        proxy_set_header X-Real-IP `$remote_addr;
+        proxy_set_header X-Forwarded-For `$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto `$scheme;
+        proxy_read_timeout 90;
+    }
+}
+"@
+
+    # Base64 the config to ship it over ssh safely regardless of quoting
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($nginxConf))
+    $remoteConf = "/etc/nginx/sites-available/$appN"
+    $remoteLink = "/etc/nginx/sites-enabled/$appN"
+
+    Ssh-Exec "echo $b64 | base64 -d > $remoteConf && ln -sf $remoteConf $remoteLink && (nginx -t 2>&1) && (systemctl reload nginx && echo NGINX_RELOADED)" | ForEach-Object { Dim $_ }
+    Ok "Nginx site $appN configured for http://$domain"
+
+    Write-Host ''
+    Info 'Requesting a Let''s Encrypt certificate (certbot --nginx) ...'
+    $emailPrompt = Ask 'Email for Let''s Encrypt renewal notices' "admin@$domain"
+    $wwwFlag = Ask "Include www.$domain in the certificate? (Y/n)" 'Y'
+    $domainArgs = if ($wwwFlag -match '^[yY]') { "-d $domain -d www.$domain" } else { "-d $domain" }
+
+    $certbot = "certbot --nginx $domainArgs --non-interactive --agree-tos -m $emailPrompt --redirect"
+    Ssh-Exec $certbot | ForEach-Object { Dim $_ }
+    if ($LASTEXITCODE -eq 0) {
+        Ok "SSL issued. Site is now live at https://$domain"
+    } else {
+        Warn 'certbot step did not succeed cleanly — review the log above.'
+        Warn 'Common causes: DNS not pointing to this VPS yet (check A record), port 80 blocked, or nginx misconfig.'
+    }
+
+    Write-Host ''
+    Info 'Certbot auto-renewal is handled by the certbot.timer systemd unit — verifying ...'
+    Ssh-Exec 'systemctl is-active certbot.timer && echo RENEW_OK' | ForEach-Object { Dim $_ }
+    Pause-Menu
+}
+
+
+# ──────────────────────────────────────────────────────────
+# PHASE 4 — Deploy / redeploy the app
+# ──────────────────────────────────────────────────────────
+function Invoke-Deploy {
+    Title 'Phase 4 — Deploy / redeploy the app'
+    if (-not $Script:Config) { Err 'Run option 1 first (Configure).'; Pause-Menu; return }
+    if (-not (Ssh-Test)) { Pause-Menu; return }
+
+    $root    = $Script:Root
+    $appType = $Script:Config.app_type
+    $remote  = $Script:Config.remote_dir
+    $target  = "$($Script:Config.ssh_user)@$($Script:Config.vps_host):$remote"
+    $kArg    = if ($Script:Config.ssh_key) { "-i `"$($Script:Config.ssh_key)`"" } else { '' }
+
+    # 1. Local build (Vue SPA if this is a Django/Docker project with a frontend/ folder)
+    $frontend = Join-Path $root 'frontend'
+    if (Test-Path $frontend) {
+        Write-Host ''
+        Info 'Building the Vue SPA locally (npm run build) ...'
+        Push-Location $frontend
+        try {
+            if (-not (Test-Path (Join-Path $frontend 'node_modules'))) {
+                Info 'Installing npm packages first ...'
+                & npm install --no-audit --no-fund 2>&1 | ForEach-Object { Dim $_ }
+            }
+            & npm run build 2>&1 | ForEach-Object { Dim $_ }
+            if ($LASTEXITCODE -ne 0) { Err 'Frontend build failed.'; Pop-Location; Pause-Menu; return }
+            Ok 'Frontend build complete.'
+        } finally { Pop-Location }
+    }
+
+    # 2. Rsync with strict include/exclude list
+    Write-Host ''
+    Info "Uploading project files to $target ..."
+
+    # Resolve rsync.exe — Windows 10+ ships via scoop or chocolatey; we rely on the VPS doing the heavy lifting via tar
+    $hasRsync = Get-Command rsync -ErrorAction SilentlyContinue
+    if ($hasRsync) {
+        $excludes = @(
+            '.git','.venv','node_modules','_to_delete','__pycache__',
+            'frontend/node_modules','frontend/.vite','.vscode','.github',
+            '.env','.env.*','*.pyc','*.log','media/*','staticfiles/*',
+            'deploy.config.json','frontend-build.log'
+        )
+        $excArgs = ($excludes | ForEach-Object { "--exclude=$_" }) -join ' '
+        $rsync = "rsync -avz --delete $excArgs -e `"ssh $kArg -o StrictHostKeyChecking=accept-new`" `"$root/`" `"$target/`""
+        Invoke-Expression $rsync | ForEach-Object { Dim $_ }
+    } else {
+        # Fall back to tar + ssh — slower but works without rsync
+        Info '(rsync not found; falling back to tar-over-ssh)'
+        Push-Location $root
+        try {
+            $tar = "tar --exclude=.git --exclude=.venv --exclude=node_modules --exclude=_to_delete --exclude=__pycache__ --exclude=frontend/node_modules --exclude=frontend/.vite --exclude=.env --exclude=media --exclude=staticfiles -czf - ."
+            & cmd /c "$tar | ssh $kArg $($Script:Config.ssh_user)@$($Script:Config.vps_host) `"cd $remote && tar -xzf -`"" 2>&1 | ForEach-Object { Dim $_ }
+        } finally { Pop-Location }
+    }
+    Ok 'Files uploaded.'
+
+    # 3. Upload .env.production (secrets)
+    $envProd = Join-Path $root '.env.production'
+    if (Test-Path $envProd) {
+        Write-Host ''
+        Info 'Uploading .env.production to remote .env ...'
+        & cmd /c "scp $kArg `"$envProd`" $($Script:Config.ssh_user)@$($Script:Config.vps_host):$remote/.env" | Out-Null
+        Ok '.env uploaded.'
+    } else {
+        Warn 'No .env.production found locally — the VPS will need /opt/<app>/.env created manually.'
+    }
+
+    # 4. Bring the app up
+    Write-Host ''
+    Info 'Starting the app on the VPS ...'
+    if ($appType -eq 'docker') {
+        Ssh-Exec "cd $remote && docker compose -f docker-compose.prod.yml up -d --build" | ForEach-Object { Dim $_ }
+        Info 'Running migrations + collectstatic inside the container ...'
+        Ssh-Exec "cd $remote && docker compose -f docker-compose.prod.yml exec -T web python manage.py migrate --noinput && docker compose -f docker-compose.prod.yml exec -T web python manage.py collectstatic --noinput" | ForEach-Object { Dim $_ }
+    } else {
+        Warn "App type '$appType' is not auto-deployed yet. Code is uploaded; start the app yourself."
+    }
+    Ok 'Deploy done. Run option 5 to verify.'
+    Pause-Menu
+}
+
+
+# ──────────────────────────────────────────────────────────
+# PHASE 5 — Verify the live site
+# ──────────────────────────────────────────────────────────
+function Invoke-Verify {
+    Title 'Phase 5 — Verify the live site'
+    if (-not $Script:Config) { Err 'Run option 1 first (Configure).'; Pause-Menu; return }
+
+    $domain = $Script:Config.domain
+    if (-not $domain) { Err 'No domain set.'; Pause-Menu; return }
+
+    Write-Host ''
+    Info "Checking https://$domain/ ..."
+    try {
+        $r = Invoke-WebRequest -Uri "https://$domain/" -Method Head -UseBasicParsing -TimeoutSec 10 -SkipCertificateCheck:$false
+        Ok "HTTPS $($r.StatusCode) — site is reachable"
+    } catch {
+        Err "HTTPS check failed: $($_.Exception.Message)"
+    }
+
+    Write-Host ''
+    Info "Checking https://$domain/api/v1/health/ ..."
+    try {
+        $r2 = Invoke-WebRequest -Uri "https://$domain/api/v1/health/" -UseBasicParsing -TimeoutSec 10
+        Ok "Health endpoint: $($r2.StatusCode)"
+    } catch {
+        Warn "Health endpoint check: $($_.Exception.Message)"
+    }
+
+    Write-Host ''
+    Info 'SSL certificate expiry:'
+    Ssh-Exec "echo | openssl s_client -servername $domain -connect $domain`:443 2>/dev/null | openssl x509 -noout -dates" | ForEach-Object { Dim $_ }
+
+    Write-Host ''
+    Info 'Last 30 lines of container logs:'
+    Ssh-Exec "cd $($Script:Config.remote_dir) && docker compose -f docker-compose.prod.yml logs --tail 30 2>&1 || true" | ForEach-Object { Write-Host "  $_" }
+    Pause-Menu
+}
+
 function Invoke-SshShell {
     if (-not $Script:Config) { Err 'Configure first (option 1).'; Pause-Menu; return }
     $kArg = if ($Script:Config.ssh_key) { "-i `"$($Script:Config.ssh_key)`"" } else { '' }

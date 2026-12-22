@@ -319,7 +319,7 @@ const steps = [
       <Transition name="popdown">
         <aside v-if="signinOpen && !auth.isAuthenticated" class="signin-popover" role="dialog" aria-label="Sign in">
           <button type="button" class="apply-drawer-close signin-popover-close" aria-label="Close" @click="closeSignin"><i class="fa-solid fa-xmark"></i></button>
-          <SignInView embed @close="closeSignin" />
+          <SignInView embed @close="closeSignin" @apply="openApply" />
         </aside>
       </Transition>
     </Teleport>
