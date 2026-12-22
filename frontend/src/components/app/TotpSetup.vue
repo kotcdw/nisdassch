@@ -6,6 +6,7 @@
 import { onMounted, ref } from 'vue'
 import { api } from '@/lib/api'
 import { errMsg } from '@/lib/toast'
+import QRCode from 'qrcode'
 
 interface Status { enabled: boolean; enrolled: boolean; last_used_at?: string | null; recovery_codes_left: number }
 
@@ -14,6 +15,8 @@ const busy = ref(false)
 const err = ref('')
 
 const setup = ref<{ uri: string; secret: string } | null>(null)
+const qrDataUrl = ref('')
+const qrError = ref('')
 const confirmCode = ref('')
 const recoveryCodes = ref<string[] | null>(null)
 
@@ -28,8 +31,22 @@ async function loadStatus() {
 onMounted(loadStatus)
 
 async function beginSetup() {
-  busy.value = true; err.value = ''; recoveryCodes.value = null
-  try { setup.value = (await api.post('/auth/totp/setup/', {})).data }
+  busy.value = true; err.value = ''; recoveryCodes.value = null; qrDataUrl.value = ''; qrError.value = ''
+  try {
+    setup.value = (await api.post('/auth/totp/setup/', {})).data
+    if (setup.value?.uri) {
+      try {
+        qrDataUrl.value = await QRCode.toDataURL(setup.value.uri, {
+          width: 220,
+          margin: 1,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#0f1f45', light: '#ffffff' },
+        })
+      } catch (_e) {
+        qrError.value = 'QR code could not be generated — use the setup key below.'
+      }
+    }
+  }
   catch (e: any) { err.value = errMsg(e, "We couldn't start 2FA setup.") }
   finally { busy.value = false }
 }
@@ -39,7 +56,7 @@ async function confirm() {
   try {
     const { data } = await api.post('/auth/totp/confirm/', { code: confirmCode.value.trim() })
     recoveryCodes.value = data.recovery_codes
-    setup.value = null; confirmCode.value = ''
+    setup.value = null; confirmCode.value = ''; qrDataUrl.value = ''; qrError.value = ''
     await loadStatus()
   } catch (e: any) { err.value = errMsg(e, 'That code did not work.') }
   finally { busy.value = false }
@@ -111,6 +128,12 @@ function copyCodes() {
         <li>Enter the 6-digit code the app shows to confirm.</li>
       </ol>
       <div class="secret-box">
+        <div v-if="qrDataUrl" class="qr-panel">
+          <img :src="qrDataUrl" alt="2FA QR code" width="180" height="180" />
+          <p class="qr-hint">Scan this QR code with your authenticator app.<br/>Can't scan? Enter the setup key below instead.</p>
+        </div>
+        <p v-else-if="qrError" class="qr-err">{{ qrError }}</p>
+        <div v-else class="qr-loading">Generating QR code…</div>
         <small>Account</small>
         <div class="val">{{ $attrs ? '' : '' }}{{ /* placeholder kept intentionally */ '' }}</div>
         <small>Setup key</small>
@@ -216,4 +239,10 @@ function copyCodes() {
 .t-stats dd { margin: 0; color: var(--nis-ink); }
 .t-stats dd.on { color: #065f34; font-weight: 700; }
 .t-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.qr-panel { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; background: #fff; border: 1px solid var(--nis-line); border-radius: 10px; margin-bottom: 14px; }
+.qr-panel img { display: block; width: 180px; height: 180px; border-radius: 6px; }
+.qr-hint { font-size: 12px; color: var(--nis-ink-2); line-height: 1.5; margin: 0; text-align: center; }
+.qr-loading { padding: 70px 0; text-align: center; font-size: 12px; color: var(--nis-ink-2); margin-bottom: 14px; background: #f8fafc; border: 1px dashed var(--nis-line); border-radius: 10px; }
+.qr-err { padding: 12px; text-align: center; font-size: 12px; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; border-radius: 10px; margin: 0 0 14px; }
 </style>

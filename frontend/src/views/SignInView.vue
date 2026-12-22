@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import QRCode from 'qrcode'
 
 const props = defineProps<{ embed?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'apply'): void }>()
@@ -34,6 +35,8 @@ const totpCode = ref('')
 const twoFactorSetup = ref(false)
 const setupSecret = ref('')
 const setupUri = ref('')
+const qrDataUrl = ref('')
+const qrError = ref('')
 const enrollCode = ref('')
 const recoveryCodes = ref<string[] | null>(null)
 const copyOk = ref(false)
@@ -75,6 +78,18 @@ async function submit() {
     }
     setupSecret.value = info.secret
     setupUri.value = info.uri
+    qrDataUrl.value = ''
+    qrError.value = ''
+    try {
+      qrDataUrl.value = await QRCode.toDataURL(info.uri, {
+        width: 220,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#0f1f45', light: '#ffffff' },
+      })
+    } catch (e: any) {
+      qrError.value = 'QR code could not be generated — use the setup key below.'
+    }
     twoFactorSetup.value = true
     return
   }
@@ -101,7 +116,7 @@ function finishEnrollment() {
 function cancelEnrollment() {
   twoFactorSetup.value = false
   recoveryCodes.value = null
-  setupSecret.value = ''; setupUri.value = ''; enrollCode.value = ''
+  setupSecret.value = ''; setupUri.value = ''; qrDataUrl.value = ''; qrError.value = ''; enrollCode.value = ''
   auth.clearPreAuth()
   auth.error = ''
 }
@@ -280,6 +295,12 @@ if (auth.isAuthenticated) {
             <p class="totp-sub">{{ roleLabel }} accounts must use 2FA. Add this key to an authenticator app (Google Authenticator, 1Password, Authy, Microsoft Authenticator), then enter the code it shows.</p>
 
             <div class="setup-box">
+              <div v-if="qrDataUrl" class="qr-panel">
+                <img :src="qrDataUrl" alt="2FA QR code" width="180" height="180" />
+                <p class="qr-hint">Scan this QR code with your authenticator app.<br/>Can't scan? Enter the setup key below instead.</p>
+              </div>
+              <p v-else-if="qrError" class="qr-err">{{ qrError }}</p>
+              <div v-else class="qr-loading">Generating QR code…</div>
               <small>Setup key</small>
               <div class="secret-row">
                 <code>{{ setupSecret }}</code>
@@ -552,6 +573,11 @@ if (auth.isAuthenticated) {
 .enroll-form .totp-title, .enroll-form .totp-sub { text-align: center; }
 .setup-box { background: #f8fafc; border: 1px solid var(--nis-line); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
 .setup-box small { display: block; font-size: 10.5px; font-weight: 800; color: var(--nis-muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+.qr-panel { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; background: #fff; border: 1px solid var(--nis-line); border-radius: 10px; margin-bottom: 14px; }
+.qr-panel img { display: block; width: 180px; height: 180px; border-radius: 6px; }
+.qr-hint { font-size: 12px; color: var(--nis-ink-2); line-height: 1.5; margin: 0; text-align: center; }
+.qr-loading { padding: 70px 0; text-align: center; font-size: 12px; color: var(--nis-ink-2); margin-bottom: 14px; background: #f8fafc; border: 1px dashed var(--nis-line); border-radius: 10px; }
+.qr-err { padding: 12px; text-align: center; font-size: 12px; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; border-radius: 10px; margin: 0 0 14px; }
 .secret-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--nis-line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .secret-row code { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 13px; letter-spacing: 1px; color: var(--nis-navy); word-break: break-all; }
 .mini { background: transparent; border: 0; font: inherit; font-size: 12px; font-weight: 700; color: var(--nis-royal); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
