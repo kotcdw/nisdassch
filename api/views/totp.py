@@ -50,7 +50,24 @@ def _client_ip(request):
 
 class _TotpVerifyThrottle(SimpleRateThrottle):
     scope = 'totp_verify'
-    rate = '10/5m'
+    rate = '10/5m'  # 10 requests per 5 minutes
+
+    # DRF's built-in parse_rate only accepts single-unit periods ('m', 'h', 's', 'd').
+    # Override to also accept multi-unit periods like '5m' (5 minutes).
+    def parse_rate(self, rate):
+        import re
+        if rate is None:
+            return (None, None)
+        num, period = rate.split('/')
+        num_requests = int(num)
+        m = re.match(r'^(\d*)([smhd])$', period)
+        if not m:
+            raise ValueError(f'Invalid rate format: {rate!r}')
+        count = int(m.group(1) or '1')
+        unit = m.group(2)
+        duration = count * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[unit]
+        return (num_requests, duration)
+
     def get_cache_key(self, request, view):
         return f'throttle:totp:{request.META.get("REMOTE_ADDR", "")}'
 
