@@ -26,6 +26,32 @@ class Enquiry(models.Model):
     parent_name  = models.CharField(max_length=140)
     phone        = models.CharField(max_length=20)
     email        = models.EmailField(blank=True)
+    # Expanded fields (match Cognito School Admission Form, Ghana-adapted)
+    student_email    = models.EmailField(blank=True)
+    student_phone    = models.CharField(max_length=20, blank=True)
+    date_of_birth    = models.DateField(null=True, blank=True)
+    sex              = models.CharField(max_length=10, blank=True)
+    current_class    = models.CharField(max_length=40, blank=True,
+                                        help_text='Class the pupil is in now')
+    previous_school  = models.CharField(max_length=140, blank=True)
+    # Residential address (Ghana)
+    address_line1    = models.CharField(max_length=160, blank=True)
+    address_line2    = models.CharField(max_length=160, blank=True)
+    town_city        = models.CharField(max_length=80, blank=True)
+    region           = models.CharField(max_length=40, blank=True,
+                                        help_text='Ghana region')
+    ghana_post       = models.CharField(max_length=20, blank=True,
+                                        help_text='GhanaPost GPS digital address')
+    # Primary guardian
+    parent_relationship = models.CharField(max_length=40, blank=True)
+    parent_address_line1 = models.CharField(max_length=160, blank=True)
+    parent_town_city     = models.CharField(max_length=80, blank=True)
+    parent_region        = models.CharField(max_length=40, blank=True)
+    # Secondary guardian (optional)
+    parent2_name         = models.CharField(max_length=140, blank=True)
+    parent2_relationship = models.CharField(max_length=40, blank=True)
+    parent2_phone        = models.CharField(max_length=20, blank=True)
+    parent2_email        = models.EmailField(blank=True)
     desired_class = models.CharField(max_length=40, blank=True, help_text='e.g. JHS 1')
     source       = models.CharField(max_length=60, blank=True,
                                     help_text='Walk-in / Phone / WhatsApp / Facebook / Referral')

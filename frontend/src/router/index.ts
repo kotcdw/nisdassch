@@ -23,7 +23,7 @@ const router = createRouter({
     { path: '/signin', name: 'signin',    component: () => import('@/views/SignInView.vue'),   meta: { public: true, title: 'Sign in · NISDAS' } },
     { path: '/forgot-password', name: 'forgot_password', component: () => import('@/views/ForgotPasswordView.vue'), meta: { public: true, title: 'Forgot password · NISDAS' } },
     { path: '/reset-password',  name: 'reset_password',  component: () => import('@/views/ResetPasswordView.vue'),  meta: { public: true, title: 'Reset password · NISDAS' } },
-    { path: '/apply', name: 'apply',       component: () => import('@/views/ApplyView.vue'),      meta: { public: true, title: 'Apply for admission · NISDAS' } },
+    { path: '/apply', name: 'apply',       redirect: { path: '/', query: { apply: '1' } }, meta: { public: true } },
     { path: '/help',  name: 'help',        component: () => import('@/views/HelpView.vue'),       meta: { title: 'Help · NISDAS' } },
     { path: '/announcements', name: 'announcements', component: () => import('@/views/AnnouncementsView.vue'), meta: { public: true, title: 'Announcements · NISDAS' } },
     { path: '/announcements/:id', name: 'announcement_detail', component: () => import('@/views/AnnouncementDetailView.vue'), meta: { public: true, title: 'Announcement · NISDAS' } },

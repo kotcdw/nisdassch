@@ -149,11 +149,27 @@ class ApplySerializer(serializers.ModelSerializer):
     relationship = serializers.CharField(required=False, allow_blank=True, max_length=40)
     phone_token = serializers.CharField(required=False, allow_blank=True)
     wants_alerts = serializers.BooleanField(required=False, default=False)
+    # Cognito-style expanded fields (all optional for backwards compatibility)
+    student_email      = serializers.CharField(required=False, allow_blank=True, max_length=254)
+    student_phone      = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    current_class      = serializers.CharField(required=False, allow_blank=True, max_length=40)
+    address_line1      = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    address_line2      = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    town_city          = serializers.CharField(required=False, allow_blank=True, max_length=80)
+    region             = serializers.CharField(required=False, allow_blank=True, max_length=40)
+    ghana_post         = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    parent_address_line1 = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    parent_town_city     = serializers.CharField(required=False, allow_blank=True, max_length=80)
+    parent_region        = serializers.CharField(required=False, allow_blank=True, max_length=40)
+    parent2_name       = serializers.CharField(required=False, allow_blank=True, max_length=140)
+    parent2_relationship = serializers.CharField(required=False, allow_blank=True, max_length=40)
+    parent2_phone      = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    parent2_email      = serializers.CharField(required=False, allow_blank=True, max_length=254)
 
     class Meta:
         model = Enquiry
         fields = ('student_name', 'parent_name', 'phone', 'email', 'desired_class', 'notes',
-                  'date_of_birth', 'sex', 'previous_school', 'relationship', 'phone_token', 'wants_alerts')
+                  'date_of_birth', 'sex', 'previous_school', 'relationship', 'phone_token', 'wants_alerts', 'student_email', 'student_phone', 'current_class', 'address_line1', 'address_line2', 'town_city', 'region', 'ghana_post', 'parent_address_line1', 'parent_town_city', 'parent_region', 'parent2_name', 'parent2_relationship', 'parent2_phone', 'parent2_email')
         extra_kwargs = {'email': {'required': False, 'allow_blank': True},
                         'desired_class': {'required': False, 'allow_blank': True},
                         'notes': {'required': False, 'allow_blank': True}}
@@ -199,20 +215,39 @@ class PublicApplyView(FriendlyThrottleMixin, APIView):
         s = ApplySerializer(data=request.data)
         s.is_valid(raise_exception=True)
         d = dict(s.validated_data)
-        extras = {k: d.pop(k, '') for k in ('date_of_birth', 'sex', 'previous_school', 'relationship', 'phone_token')}
+        # phone_token is used only for verification; everything else we pop
+        # may have a destination column on the Enquiry model now (added in the
+        # Cognito expansion), so promote them before create().
+        dob_val = d.pop('date_of_birth', '') or None
+        if isinstance(dob_val, str) and not dob_val.strip():
+            dob_val = None
+        sex_val = d.pop('sex', '')
+        prev_val = d.pop('previous_school', '')
+        rel_val = d.pop('relationship', '')
+        extras = {
+            'date_of_birth': dob_val,
+            'sex': sex_val,
+            'previous_school': prev_val,
+            'relationship': rel_val,
+            'phone_token': d.pop('phone_token', ''),
+        }
         wants_alerts = bool(d.pop('wants_alerts', False))
         verified = bool(extras['phone_token']) and phone_token_valid(extras['phone_token'], d['phone'])
         lines = []
-        if extras['date_of_birth']:   lines.append(f"Date of birth: {extras['date_of_birth']}")
-        if extras['sex']:             lines.append(f"Sex: {extras['sex']}")
-        if extras['previous_school']: lines.append(f"Previous school: {extras['previous_school']}")
-        if extras['relationship']:    lines.append(f"Guardian relationship: {extras['relationship']}")
+
         lines.append('Phone verified by SMS: ' + ('yes' if verified else 'no'))
         if d.get('notes'):
             lines.append('')
             lines.append(d['notes'])
         d['notes'] = '\n'.join(lines)
-        enq = Enquiry.objects.create(source='website', status='new', **d)
+        enq = Enquiry.objects.create(
+            source='website', status='new',
+            date_of_birth=extras.get('date_of_birth'),
+            sex=extras.get('sex', '')[:10],
+            previous_school=(extras.get('previous_school') or '')[:140],
+            parent_relationship=(extras.get('relationship') or '')[:40],
+            **d,
+        )
 
         # Opt-in SMS alerts — only when the phone was verified by OTP in this flow
         if wants_alerts and verified:

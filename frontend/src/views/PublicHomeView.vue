@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter, useRoute, RouterLink } from 'vue-router'
+import ApplyView from '@/views/ApplyView.vue'
 import AlertSignupModal from '@/components/public/AlertSignupModal.vue'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/lib/api'
@@ -9,6 +10,10 @@ const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 const menuOpen = ref(false)
+const applyOpen = ref(false)
+function openApply() { applyOpen.value = true; menuOpen.value = false; document.documentElement.classList.add('body-noscroll') }
+function closeApply() { applyOpen.value = false; document.documentElement.classList.remove('body-noscroll') }
+// Escape key does NOT close the Admission drawer — user must click the × to close (data is persisted)
 const alertsOpen = ref(false)
 
 interface Announcement { id: number; title: string; summary: string; body: string; published_at: string; category: string; category_display: string; is_pinned: boolean }
@@ -17,6 +22,7 @@ const school = ref<{ name: string; motto: string; phone: string; email: string; 
 const term = ref<{ name: string; year: string } | null>(null)
 
 onMounted(async () => {
+  if (route.query.apply === '1') openApply()
   if (route.query.signin === '1' && !auth.isAuthenticated) {
     const next = typeof route.query.next === 'string' ? route.query.next : ''
     router.replace({ name: 'signin', query: next ? { next } : {} })
@@ -68,7 +74,7 @@ const steps = [
           <span class="nis-divider" aria-hidden="true"></span>
           <div class="nis-actions">
             <button class="nis-btn nis-btn-outline" @click="signInClick">{{ auth.isAuthenticated ? 'Open app' : 'Sign in' }}</button>
-            <RouterLink to="/apply" class="nis-btn nis-btn-white">Apply</RouterLink>
+            <button class="nis-btn nis-btn-white" @click="openApply">Apply</button>
             <button class="nis-burger" :aria-expanded="menuOpen" aria-label="Menu" @click="menuOpen = !menuOpen">
               <svg v-if="!menuOpen" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
               <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -87,7 +93,7 @@ const steps = [
           <a href="#admissions" @click="menuOpen = false">Admissions</a>
           <div class="nis-mobile-actions">
             <button class="nis-btn nis-btn-outline" @click="menuOpen = false; signInClick()">{{ auth.isAuthenticated ? 'Open app' : 'Sign in' }}</button>
-            <RouterLink to="/apply" class="nis-btn nis-btn-green" @click="menuOpen = false">Apply for admission</RouterLink>
+            <button class="nis-btn nis-btn-green" @click="openApply">Apply for admission</button>
           </div>
         </div>
       </Transition>
@@ -109,7 +115,7 @@ const steps = [
             style="font-size:clamp(3rem,8vw,5.78rem); letter-spacing:-1.156px; font-weight:800; text-shadow: rgba(0,0,0,.85) 0 2px 6px, rgba(0,0,0,.65) 0 0 48px">NISDAS</h1>
           <p class="nis-hero-sub relative z-10">Naylor International S.D.A School · Learning, growing and playing together</p>
           <div class="nis-hero-cta relative z-10">
-            <RouterLink to="/apply" class="nis-btn nis-btn-green nis-btn-lg">Apply for admission</RouterLink>
+            <button class="nis-btn nis-btn-green nis-btn-lg" @click="openApply">Apply for admission</button>
             <button class="nis-btn nis-btn-outline nis-btn-lg" @click="signInClick">{{ auth.isAuthenticated ? 'Open the app' : 'Parent / staff sign in' }}</button>
           </div>
         </div>
@@ -243,7 +249,7 @@ const steps = [
         </div>
 
         <div class="mt-12 flex gap-3 flex-wrap">
-          <RouterLink to="/apply" class="nis-btn nis-btn-green nis-btn-lg">Start your application</RouterLink>
+          <a href="#apply" class="nis-btn nis-btn-green nis-btn-lg">Start your application</a>
           <button class="nis-btn nis-btn-outline nis-btn-lg" @click="signInClick">{{ auth.isAuthenticated ? 'Open the app' : 'Parent / staff sign in' }}</button>
         </div>
       </div>
@@ -266,7 +272,7 @@ const steps = [
             <li><a href="#programs" class="hover:text-white">Programs</a></li>
             <li><a href="#admissions" class="hover:text-white">Admissions</a></li>
             <li><a href="#" @click.prevent="signInClick" class="hover:text-white">{{ auth.isAuthenticated ? 'Open app' : 'Sign in' }}</a></li>
-            <li><RouterLink to="/apply" class="hover:text-white">Apply for admission</RouterLink></li>
+            <li><a href="#" class="hover:text-white" @click.prevent="openApply">Apply for admission</a></li>
             <li><RouterLink to="/privacy" class="hover:text-white">Privacy notice</RouterLink></li>
             <li><RouterLink to="/terms" class="hover:text-white">Terms of service</RouterLink></li>
           </ul>
@@ -283,6 +289,24 @@ const steps = [
 
     <AlertSignupModal :open="alertsOpen" @close="alertsOpen = false" />
   </div>
+  
+    <!-- Admission form drawer — opens on any Apply button or /apply redirect -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="applyOpen" class="apply-backdrop"></div>
+      </Transition>
+      <Transition name="slide">
+        <aside v-if="applyOpen" class="apply-drawer" role="dialog" aria-label="Admission application" aria-modal="true">
+          <header class="apply-drawer-head">
+            <h3>Admission application<small class="apply-saved" title="Your progress is kept here until you submit">Your progress is saved</small></h3>
+            <button type="button" class="apply-drawer-close" aria-label="Close" @click="closeApply"><i class="fa-solid fa-xmark"></i></button>
+          </header>
+          <div class="apply-drawer-body">
+            <ApplyView embed @close="closeApply" />
+          </div>
+        </aside>
+      </Transition>
+    </Teleport>
 </template>
 
 <style scoped>
@@ -378,4 +402,22 @@ const steps = [
 .alert-cta-home { font-size: 13.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0e7a44, #065f34); border: 0; padding: 10px 16px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 8px 20px rgba(14,122,68,.22); transition: box-shadow .15s, transform .08s; }
 .alert-cta-home:hover { box-shadow: 0 10px 24px rgba(14,122,68,.3); }
 .alert-cta-home:active { transform: translateY(1px); }
+
+
+
+
+/* ── Right-side Admission drawer ───────────────────────── */
+.apply-backdrop { position:fixed; inset:0; background:rgba(8,12,38,.55); z-index:60; opacity:0; animation:appbd .18s ease-out forwards; }
+@keyframes appbd { to { opacity:1; } }
+.apply-drawer { position:fixed; top:0; right:0; bottom:0; width:min(680px, 100vw); background:#fff; z-index:61; box-shadow:-20px 0 60px rgba(8,12,38,.25); display:flex; flex-direction:column; transform:translateX(100%); animation:appslide .22s cubic-bezier(.2,.8,.25,1) forwards; }
+@keyframes appslide { to { transform:translateX(0); } }
+.apply-drawer-head { display:flex; align-items:center; justify-content:space-between; padding:18px 22px; border-bottom:1px solid #eef1f5; flex-shrink:0; }
+
+.apply-saved { display:block; font-size:10.5px; font-weight:600; color:#1f7a4d; margin-top:4px; letter-spacing:.3px; text-transform:uppercase; }
+.apply-drawer-head h3 { font-size:20px; font-weight:800; color:#0f1724; margin:0; letter-spacing:-.3px; }
+.apply-drawer-close { background:transparent; border:0; width:30px; height:30px; border-radius:8px; color:#5b6478; cursor:pointer; display:grid; place-items:center; transition:background .15s, color .15s; }
+.apply-drawer-close:hover { background:#f3f4f6; color:#0f1724; }
+.apply-drawer-body { flex:1; overflow-y:auto; overflow-x:hidden; }
+.body-noscroll { overflow:hidden; }
+@media (max-width: 760px) { .apply-drawer { width:100vw; } }
 </style>

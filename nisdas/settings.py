@@ -150,25 +150,27 @@ TEMPLATES = [{
 WSGI_APPLICATION = 'nisdas.wsgi.application'
 
 # --- DATABASE: BEGIN (task 8 of NISDAS.bat rewrites this whole block) ---
-# PostgreSQL whenever DATABASE_URL is set, otherwise the SQLite file.
+# PostgreSQL required via DATABASE_URL. No SQLite fallback - settings raise if absent.
 # SSL is demanded of a remote server and not of one on this machine,
 # because a local PostgreSQL has no certificate and the connection
 # would simply be refused.
 _db_url = os.environ.get('DATABASE_URL')
-if _db_url:
-    _local_db = any(h in _db_url for h in ('@localhost', '@127.0.0.1', '@/'))
-    DATABASES = {'default': dj_database_url.config(
-        conn_max_age=600,
-        ssl_require=os.environ.get('DB_SSL', 'auto').lower() == 'true'
-        or (os.environ.get('DB_SSL', 'auto').lower() == 'auto' and not _local_db),
-    )}
-else:
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
-        }
-    }
+if not _db_url:
+    # PostgreSQL is mandatory — no silent fallback to SQLite.
+    # Dev: copy .env.dev.example to .env and run `docker compose -f docker-compose.dev.yml up -d`.
+    # Prod: .env.production sets DATABASE_URL.
+    raise RuntimeError(
+        'DATABASE_URL is not set. NISDAS requires PostgreSQL. '
+        'For local dev, run `docker compose -f docker-compose.dev.yml up -d` '
+        'and copy .env.dev.example to .env. See HOW-TO-RUN.txt for details.'
+    )
+
+_local_db = any(h in _db_url for h in ('@localhost', '@127.0.0.1', '@/'))
+DATABASES = {'default': dj_database_url.config(
+    conn_max_age=600,
+    ssl_require=os.environ.get('DB_SSL', 'auto').lower() == 'true'
+    or (os.environ.get('DB_SSL', 'auto').lower() == 'auto' and not _local_db),
+)}
 # --- DATABASE: END ---
 
 AUTH_USER_MODEL = 'accounts.User'

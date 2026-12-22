@@ -749,6 +749,115 @@ function Invoke-StartApp([switch]$Auto) {
         Write-Host '  "NISDAS Django API" and run Start NISDAS again to load updates.' -ForegroundColor Yellow
     } else {
         Write-Host '  Applying any database migrations ...' -ForegroundColor White
+        # Ensure the dev Postgres + Redis containers are up. NISDAS needs both.
+        $compose = Join-Path $Root 'docker-compose.dev.yml'
+        if (Test-Path $compose) {
+            Write-Host '  Checking Docker dev stack (Postgres + Redis) ...' -ForegroundColor White
+            $docker = (Get-Command docker -ErrorAction SilentlyContinue)
+            if (-not $docker) {
+                Write-Host '  Docker is not installed or not on PATH.' -ForegroundColor Red
+                Write-Host '  Install Docker Desktop: https://www.docker.com/products/docker-desktop/' -ForegroundColor Yellow
+                & $finish; return
+            }
+
+            # --- Is the Docker engine actually running? ---
+            $engineUp = $false
+            try {
+                & docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) { $engineUp = $true }
+            } catch { }
+
+            if (-not $engineUp) {
+                Write-Host '  Docker Desktop is not running. Starting it now ...' -ForegroundColor Yellow
+                $dockerDesktop = @(
+                    (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'),
+                    (Join-Path ${env:ProgramFiles(x86)} 'Docker\Docker\Docker Desktop.exe'),
+                    (Join-Path $env:LocalAppData 'Docker\Docker Desktop.exe')
+                ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+                if ($dockerDesktop) {
+                    Start-Process -FilePath $dockerDesktop | Out-Null
+                    Write-Host '  Waiting for the Docker engine to come up (up to 90 s) ...' -ForegroundColor White
+                    for ($i = 0; $i -lt 45; $i++) {
+                        Start-Sleep -Seconds 2
+                        & docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
+                        if ($LASTEXITCODE -eq 0) { $engineUp = $true; break }
+                        Write-Host -NoNewline '.'
+                    }
+                    Write-Host ''
+                } else {
+                    Write-Host '  Could not find Docker Desktop on this computer.' -ForegroundColor Red
+                    Write-Host '  Open it from the Start menu, wait for the whale icon, then run NISDAS again.' -ForegroundColor Yellow
+                    & $finish; return
+                }
+
+                if (-not $engineUp) {
+                    Write-Host '  Docker Desktop did not finish starting in 90 s.' -ForegroundColor Red
+                    Write-Host '  Watch the whale icon in the system tray; when it stops animating, run NISDAS again.' -ForegroundColor Yellow
+                    & $finish; return
+                }
+                Write-Host '  Docker engine is up.' -ForegroundColor Green
+            }
+
+            Push-Location $Root
+            try { & docker compose -f docker-compose.dev.yml up -d 2>&1 | ForEach-Object { Write-Host ('  ' + $_) } } finally { Pop-Location }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host '  Could not start the Docker dev stack. Open Docker Desktop and try again.' -ForegroundColor Red
+                & $finish; return
+            }
+            # Wait up to 20 s for Postgres to accept connections.
+            $pgReady = $false
+            for ($i = 0; $i -lt 20; $i++) {
+                Start-Sleep -Milliseconds 1000
+                try {
+                    $tcp = New-Object System.Net.Sockets.TcpClient
+                    $iar = $tcp.BeginConnect('127.0.0.1', 5433, $null, $null)
+                    if ($iar.AsyncWaitHandle.WaitOne(500)) { $tcp.EndConnect($iar); $tcp.Close(); $pgReady = $true; break }
+                } catch { }
+            }
+            if ($pgReady) { Write-Host '  Postgres is accepting connections on 127.0.0.1:5433.' -ForegroundColor Green }
+            else          { Write-Host '  Postgres did not answer in 20 s. Check Docker Desktop.' -ForegroundColor Yellow }
+        }
+
+        # Auto-create or top up .env on first run so Django has DATABASE_URL + REDIS_URL.
+        $envPath = Join-Path $Root '.env'
+        $envExample = Join-Path $Root '.env.dev.example'
+        if (-not (Test-Path $envPath) -and (Test-Path $envExample)) {
+            Copy-Item -Path $envExample -Destination $envPath
+            Write-Host '  Created .env from .env.dev.example (first-run setup).' -ForegroundColor Green
+        } elseif (Test-Path $envPath) {
+            # Parse existing .env for keys that have a real value, ignoring blanks and comments.
+            $envKeys = @{}
+            foreach ($line in (Get-Content -LiteralPath $envPath -ErrorAction SilentlyContinue)) {
+                $s = $line.Trim()
+                if ($s -eq '' -or $s.StartsWith('#')) { continue }
+                $eq = $s.IndexOf('=')
+                if ($eq -lt 1) { continue }
+                $k = $s.Substring(0, $eq).Trim()
+                $v = $s.Substring($eq + 1).Trim()
+                if ($v -ne '') { $envKeys[$k] = $v }
+            }
+            # Make sure the three dev-critical keys have a value.
+            $needed = [ordered]@{
+                'DATABASE_URL'       = 'postgres://nisdas:devpass@127.0.0.1:5433/nisdas_dev'
+                'REDIS_URL'          = 'redis://127.0.0.1:6380/1'
+                'DJANGO_SECRET_KEY'  = 'dev-only-do-not-use-in-production-change-when-copying'
+            }
+            $toAppend = @()
+            foreach ($k in $needed.Keys) {
+                if (-not $envKeys.ContainsKey($k)) { $toAppend += ("{0}={1}" -f $k, $needed[$k]) }
+            }
+            if ($toAppend.Count -gt 0) {
+                # Preserve the existing .env; append a tagged block at the end.
+                $block = @()
+                $block += ''
+                $block += '# ─ Appended by nisdas.ps1 for local dev ─'
+                $block += $toAppend
+                Add-Content -LiteralPath $envPath -Value ($block -join "`r`n")
+                Write-Host ('  Added missing keys to .env: ' + ($toAppend | ForEach-Object { ($_ -split '=')[0] }) -join ', ') -ForegroundColor Green
+            }
+        }
+
         & $Python (Join-Path $Root 'manage.py') migrate --noinput
         if ($LASTEXITCODE -ne 0) {
             Write-Host '  Migrations failed - not starting. The error is above.' -ForegroundColor Red
@@ -776,44 +885,11 @@ function Invoke-StartApp([switch]$Auto) {
         Write-Host '  The web interface is already running.' -ForegroundColor Green
     } else {
         $frontend = Join-Path $Root 'frontend'
-        $dist     = Join-Path $frontend 'dist'
-        $distIdx  = Join-Path $dist     'index.html'
 
-        # Decide whether the built bundle in frontend\dist is current.
-        $needBuild = -not (Test-Path $distIdx)
-        if (-not $needBuild) {
-            $distTime = (Get-Item $distIdx).LastWriteTime
-            $src = Join-Path $frontend 'src'
-            if (Test-Path $src) {
-                $newer = Get-ChildItem -Path $src -Recurse -File -ErrorAction SilentlyContinue |
-                    Where-Object { $_.LastWriteTime -gt $distTime } | Select-Object -First 1
-                if ($newer) { $needBuild = $true }
-            }
-            $pkg = Join-Path $frontend 'package.json'
-            if (Test-Path $pkg) {
-                if ((Get-Item $pkg).LastWriteTime -gt $distTime) { $needBuild = $true }
-            }
-        }
-
-        if ($needBuild) {
-            Write-Host '  Building the web interface (one time; a minute or two) ...' -ForegroundColor White
-            Push-Location $frontend
-            try {
-                & npm run build 2>&1 | Tee-Object -FilePath (Join-Path $Root 'frontend-build.log') | Out-Host
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Host '  The web interface build failed. See frontend-build.log for details.' -ForegroundColor Red
-                    Pop-Location; & $finish; return
-                }
-            } finally { Pop-Location }
-            Write-Host '  Build complete.' -ForegroundColor Green
-        } else {
-            Write-Host '  Web interface already built; skipping rebuild.' -ForegroundColor Green
-        }
-
-        Write-Host '  Serving the web interface on http://127.0.0.1:5173/ ...' -ForegroundColor White
-        # `npm run preview` serves the static files in frontend\dist on port 5173.
-        # This is much faster than `npm run dev` and uses almost no CPU.
-        Start-InOwnWindow 'NISDAS web interface' 'npm run preview -- --host 127.0.0.1 --port 5173' $frontend
+        Write-Host '  Starting the web interface in dev mode (hot-reload) ...' -ForegroundColor White
+        # `npm run dev` watches the source files and reloads the page on every save,
+        # so code changes appear immediately without a rebuild.
+        Start-InOwnWindow 'NISDAS web interface' 'npm run dev -- --host 127.0.0.1 --port 5173' $frontend
         if (-not (Wait-Url $web 60 'the web interface')) {
             Write-Host '  Look at the window called "NISDAS web interface" for the reason.' -ForegroundColor Red
             & $finish; return
@@ -1088,6 +1164,105 @@ function Invoke-HardenPostgres {
 
 # ─────────────────────────── Menu ───────────────────────────
 
+# ────────────── 15. Fix "kotc" FATAL errors (create kotc role) ──────────────
+
+function Invoke-FixKotcRole {
+    Title 'Create a `kotc` role on the native PostgreSQL'
+    Write-Host ''
+    Write-Host '  Some tool on this computer (pgAdmin, VS Code DB extension,' -ForegroundColor White
+    Write-Host '  DBeaver, Windows tasks) keeps trying to sign in to the native' -ForegroundColor White
+    Write-Host '  Postgres on port 5432 as the Windows user `kotc` which does' -ForegroundColor White
+    Write-Host '  not exist as a Postgres role. Each failed try writes a FATAL' -ForegroundColor White
+    Write-Host '  line to the log.' -ForegroundColor White
+    Write-Host ''
+    Write-Host '  This option creates a `kotc` role and a `kotc` database on' -ForegroundColor White
+    Write-Host '  the native server (port 5432). NISDAS itself is not affected' -ForegroundColor White
+    Write-Host '  - it uses the Docker Postgres on 5433.' -ForegroundColor White
+    Write-Host ''
+
+    $psql = Find-Psql
+    if (-not $psql) {
+        Write-Host '  Could not find psql.exe. Is PostgreSQL installed natively?' -ForegroundColor Red
+        Pause-Menu; return
+    }
+    Write-Host "  Found psql at $psql" -ForegroundColor Gray
+
+    $port = Get-NativePgPort
+    if ($port -ne 5432) {
+        Write-Host "  Native Postgres is on port $port, not 5432. Continuing anyway." -ForegroundColor Yellow
+    }
+
+    Write-Host ''
+    Write-Host '  Enter the password for the native Postgres `postgres` user' -ForegroundColor White
+    Write-Host '  (what you set when you installed PostgreSQL 16):' -ForegroundColor White
+    $pgPwSec = Read-Host '  postgres password' -AsSecureString
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($pgPwSec)
+    $pgPw = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+    [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) | Out-Null
+    if (-not $pgPw) { Write-Host '  No password given.' -ForegroundColor Red; Pause-Menu; return }
+
+    Write-Host ''
+    Write-Host '  Choose a password for the new `kotc` role' -ForegroundColor White
+    Write-Host '  (if the tool that keeps trying has a saved password, use that' -ForegroundColor White
+    Write-Host '   same value so nothing else needs reconfiguring):' -ForegroundColor White
+    $kotcPwSec = Read-Host '  kotc password' -AsSecureString
+    $bstr2 = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($kotcPwSec)
+    $kotcPw = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr2)
+    [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr2) | Out-Null
+    if (-not $kotcPw) { Write-Host '  No password given.' -ForegroundColor Red; Pause-Menu; return }
+    if ($kotcPw -match "['\\]") { Write-Host "  Avoid  '  and  \  in the password." -ForegroundColor Red; Pause-Menu; return }
+
+    $sqlFile = Join-Path $env:TEMP 'nisdas-fix-kotc.sql'
+    $kotcPwEscaped = $kotcPw -replace "'", "''"
+    $sql = @"
+DO
+`$body`$
+BEGIN
+   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kotc') THEN
+      CREATE ROLE kotc WITH LOGIN SUPERUSER CREATEDB CREATEROLE PASSWORD '$kotcPwEscaped';
+   ELSE
+      ALTER ROLE kotc WITH LOGIN SUPERUSER CREATEDB CREATEROLE PASSWORD '$kotcPwEscaped';
+   END IF;
+END
+`$body`$;
+"@
+    Set-Content -LiteralPath $sqlFile -Value $sql -Encoding UTF8
+
+    try {
+        $env:PGPASSWORD = $pgPw
+        Write-Host ''
+        Write-Host '  Creating or updating the `kotc` role ...' -ForegroundColor White
+        $out = (& $psql -U postgres -h 127.0.0.1 -p $port -d postgres -v ON_ERROR_STOP=1 -f $sqlFile) 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host '  Could not create the role:' -ForegroundColor Red
+            $out | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+            $env:PGPASSWORD = ''
+            Remove-Item $sqlFile -Force -ErrorAction SilentlyContinue
+            Pause-Menu; return
+        }
+        Write-Host '  Role `kotc` is in place.' -ForegroundColor Green
+
+        $dbExists = (& $psql -U postgres -h 127.0.0.1 -p $port -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='kotc'") 2>&1
+        if ("$dbExists".Trim() -ne '1') {
+            Write-Host '  Creating database `kotc` owned by `kotc` ...' -ForegroundColor White
+            & $psql -U postgres -h 127.0.0.1 -p $port -d postgres -c 'CREATE DATABASE kotc OWNER kotc;' | Out-Null
+            if ($LASTEXITCODE -eq 0) { Write-Host '  Database `kotc` created.' -ForegroundColor Green }
+            else                      { Write-Host '  Database `kotc` could not be created (role is still OK).' -ForegroundColor Yellow }
+        } else {
+            Write-Host '  Database `kotc` already exists.' -ForegroundColor Gray
+        }
+
+        Write-Host ''
+        Write-Host '  Done. Whatever was failing with the FATAL `kotc` messages' -ForegroundColor Green
+        Write-Host '  should now sign in cleanly. NISDAS still uses the Docker' -ForegroundColor Green
+        Write-Host '  Postgres on 5433 - nothing about NISDAS changed.' -ForegroundColor Green
+    } finally {
+        $env:PGPASSWORD = ''
+        Remove-Item $sqlFile -Force -ErrorAction SilentlyContinue
+    }
+    Pause-Menu
+}
+
 function Show-Menu {
     Clear-Host
     Write-Host ''
@@ -1119,6 +1294,7 @@ function Show-Menu {
     Write-Host '    11  Repair the PostgreSQL config files   (needs administrator)'
     Write-Host '    12  Reset the postgres password          (needs administrator)'
     Write-Host '    13  Tighten the PostgreSQL settings      (needs administrator)'
+    Write-Host '    15  Fix the FATAL `kotc` log errors on port 5432'
     Write-Host ''
     Write-Host '     Q  Quit'
     Write-Host ''
@@ -1147,6 +1323,7 @@ do {
         '12' { Invoke-ResetPgPassword }
         '13' { Invoke-HardenPostgres }
         '14' { Invoke-ToggleAutoStart }
+        '15' { Invoke-FixKotcRole }
         'Q'  { }
         default { Write-Host '   Not a choice on the menu.' -ForegroundColor Yellow; Start-Sleep -Seconds 1 }
     }

@@ -1,5 +1,33 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+const props = defineProps<{ embed?: boolean }>()
+const emit = defineEmits<{ (e: 'close'): void }>()
+
+/* Draft persistence — keeps the form filled in even if the drawer is closed
+   accidentally. Only used in embed mode. Cleared when the application is
+   submitted successfully. */
+const DRAFT_KEY = 'nisdas:apply:draft:v1'
+function saveDraft() {
+  if (!props.embed) return
+  try {
+    const snap: any = { ...form, show_second_guardian: show_second_guardian.value }
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(snap))
+  } catch {}
+}
+function restoreDraft() {
+  if (!props.embed) return
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY)
+    if (!raw) return
+    const data = JSON.parse(raw)
+    if (data && typeof data === 'object') {
+      const { show_second_guardian: s2, ...rest } = data
+      Object.assign(form, rest)
+      if (s2) { /* restored below after show_second_guardian is declared */ }
+    }
+  } catch {}
+}
+function clearDraft() { try { localStorage.removeItem(DRAFT_KEY) } catch {} }
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '@/lib/api'
 import PublicHeader from '@/components/public/PublicHeader.vue'
@@ -16,11 +44,23 @@ const dir = ref<'fwd' | 'back'>('fwd')
 const year = new Date().getFullYear()
 
 const form = reactive({
-  student_name: '', date_of_birth: '', sex: '', desired_class: '', previous_school: '', notes: '',
+  // Student
+  student_name: '', student_email: '', student_phone: '',
+  date_of_birth: '', sex: '',
+  current_class: '', desired_class: '',
+  previous_school: '',
+  address_line1: '', address_line2: '', town_city: '', region: '', ghana_post: '',
+  notes: '',
+  // Primary guardian
   parent_name: '', relationship: '', phone: '', email: '',
+  parent_address_line1: '', parent_town_city: '', parent_region: '',
+  // Secondary guardian (optional — toggled by `show_second_guardian`)
+  parent2_name: '', parent2_relationship: '', parent2_phone: '', parent2_email: '',
+  // Consent + preferences
   consent: false,
   wants_alerts: false,
 })
+const show_second_guardian = ref(false)
 const touched = reactive<Record<string, boolean>>({})
 const submitting = ref(false)
 const done = ref(false)
@@ -34,6 +74,7 @@ const classGroups = [
   { label: 'Junior High', options: ['JHS 1', 'JHS 2', 'JHS 3'] },
 ]
 const relationships = ['Mother', 'Father', 'Guardian', 'Grandparent', 'Other relative']
+const regions = ['Greater Accra', 'Ashanti', 'Western', 'Central', 'Eastern', 'Volta', 'Oti', 'Northern', 'Savannah', 'North East', 'Upper East', 'Upper West', 'Bono', 'Bono East', 'Ahafo', 'Western North']
 
 /* ───────── validation ───────── */
 const phoneDigits = computed(() => form.phone.replace(/\D/g, ''))
@@ -88,6 +129,22 @@ const otp = reactive({ sent: false, sending: false, verifying: false, code: '', 
 let timer: number | undefined
 const verified = computed(() => !!otp.token && otp.verifiedPhone === phoneE164.value)
 watch(() => form.phone, () => { if (!verified.value) { otp.sent = false; otp.code = ''; otp.error = '' } })
+/* Save on every form change (deep) + when 2nd-guardian toggle flips */
+let saveDebounceTimer: any = null
+watch([form, show_second_guardian], () => {
+  if (saveDebounceTimer) clearTimeout(saveDebounceTimer)
+  saveDebounceTimer = setTimeout(saveDraft, 350)
+}, { deep: true })
+onMounted(() => {
+  restoreDraft()
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY)
+    if (raw) {
+      const data = JSON.parse(raw)
+      if (data?.show_second_guardian) show_second_guardian.value = true
+    }
+  } catch {}
+})
 onBeforeUnmount(() => window.clearInterval(timer))
 
 async function sendCode() {
@@ -126,12 +183,22 @@ async function submit() {
   try {
     const { data } = await api.post('/public/apply/', {
       student_name: form.student_name.trim(), date_of_birth: form.date_of_birth, sex: form.sex,
-      desired_class: form.desired_class, previous_school: form.previous_school.trim(), notes: form.notes.trim(),
+      student_email: form.student_email.trim(), student_phone: form.student_phone.trim(),
+      current_class: form.current_class, desired_class: form.desired_class,
+      previous_school: form.previous_school.trim(),
+      address_line1: form.address_line1.trim(), address_line2: form.address_line2.trim(),
+      town_city: form.town_city.trim(), region: form.region, ghana_post: form.ghana_post.trim(),
+      notes: form.notes.trim(),
       parent_name: form.parent_name.trim(), relationship: form.relationship, phone: phoneE164.value, email: form.email.trim(),
+      parent_address_line1: form.parent_address_line1.trim(), parent_town_city: form.parent_town_city.trim(), parent_region: form.parent_region,
+      parent2_name: show_second_guardian.value ? form.parent2_name.trim() : '',
+      parent2_relationship: show_second_guardian.value ? form.parent2_relationship : '',
+      parent2_phone: show_second_guardian.value ? form.parent2_phone.trim() : '',
+      parent2_email: show_second_guardian.value ? form.parent2_email.trim() : '',
       phone_token: verified.value ? otp.token : '',
       wants_alerts: form.wants_alerts && verified.value,
     })
-    reference.value = data.reference; done.value = true
+    reference.value = data.reference; done.value = true; clearDraft()
     window.scrollTo({ top: 0, behavior: 'smooth' })
   } catch (e: any) {
     const d = e?.response?.data
@@ -141,7 +208,8 @@ async function submit() {
   } finally { submitting.value = false }
 }
 function reset() {
-  Object.assign(form, { student_name: '', date_of_birth: '', sex: '', desired_class: '', previous_school: '', notes: '', parent_name: '', relationship: '', phone: '', email: '', consent: false, wants_alerts: false })
+  Object.assign(form, { student_name: '', date_of_birth: '', sex: '', desired_class: '', previous_school: '', student_email: '', student_phone: '', current_class: '', notes: '', address_line1: '', address_line2: '', town_city: '', region: '', ghana_post: '', parent_name: '', relationship: '', phone: '', email: '', parent_address_line1: '', parent_town_city: '', parent_region: '', parent2_name: '', parent2_relationship: '', parent2_phone: '', parent2_email: '', consent: false, wants_alerts: false })
+  show_second_guardian.value = false
   Object.assign(otp, { sent: false, code: '', token: '', verifiedPhone: '', error: '', info: '', devCode: '' })
   for (const k in touched) touched[k] = false
   done.value = false; reference.value = ''; serverError.value = ''; step.value = 0
@@ -150,7 +218,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
 </script>
 
 <template>
-  <div class="apply-page">
+  <div class="apply-page" :class="{ embed: props.embed }">
     <!-- SUCCESS STATE -->
     <section v-if="done" class="success-wrap">
       <div class="success-card">
@@ -160,7 +228,8 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
         <div class="ref"><span>Reference</span><strong>{{ reference }}</strong></div>
         <div class="success-actions">
           <RouterLink :to="{ path: '/apply/status', query: { ref: reference } }" class="btn-primary">Track my application</RouterLink>
-          <RouterLink to="/" class="btn-ghost">Return home</RouterLink>
+          <button v-if="props.embed" type="button" class="btn-ghost" @click="emit('close')">Close</button>
+          <RouterLink v-else to="/" class="btn-ghost">Return home</RouterLink>
         </div>
         <button type="button" class="link-btn" @click="reset">Submit another application</button>
       </div>
@@ -169,7 +238,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
     <!-- FLOW -->
     <div v-else class="apply-shell">
       <!-- LEFT: brand panel -->
-      <aside class="brand">
+      <aside v-if="!props.embed" class="brand">
         <div class="brand-top">
           <div class="logo-badge"><i class="fa-solid fa-graduation-cap"></i></div>
           <span class="brand-name">NISDAS</span>
@@ -188,7 +257,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
       <!-- RIGHT: form -->
       <section class="form-side">
         <!-- step rail (compact horizontal) -->
-        <div class="step-rail">
+        <div v-if="!props.embed" class="step-rail">
           <button v-for="(s, i) in steps" :key="i" type="button"
             class="step"
             :class="{ on: step === i, done: stepsDone.includes(i) }"
@@ -202,11 +271,12 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
           </button>
         </div>
 
-        <RouterLink to="/" class="cancel-up"><i class="fa-solid fa-xmark"></i></RouterLink>
+        <RouterLink v-if="!props.embed" to="/" class="cancel-up"><i class="fa-solid fa-xmark"></i></RouterLink>
 
-        <Transition :name="dir === 'fwd' ? 'slide-l' : 'slide-r'" mode="out-in">
+        <div>
           <!-- ── STEP 1: Student ── -->
-          <form v-if="step === 0" key="s0" class="pane" @submit.prevent="next" novalidate>
+          <form v-if="props.embed || step === 0" key="s0" class="pane" @submit.prevent="next" novalidate>
+            <div v-if="props.embed" class="embed-section-head">STUDENT INFORMATION</div>
             <h1>About the student</h1>
 
             <div class="field" :class="{ bad: show('student_name') }">
@@ -249,6 +319,58 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
               </div>
             </div>
 
+            <div class="row-2">
+                <div class="field">
+                  <label for="s_email">Student&apos;s email</label>
+                  <input id="s_email" v-model="form.student_email" type="email" inputmode="email" autocomplete="email" placeholder="(optional for younger pupils)" />
+                </div>
+                <div class="field">
+                  <label for="s_phone">Student&apos;s phone</label>
+                  <input id="s_phone" v-model="form.student_phone" type="tel" inputmode="tel" placeholder="(optional)" />
+                </div>
+              </div>
+
+              <div class="row-2">
+                <div class="field">
+                  <label for="cur_cls">Current class</label>
+                  <div class="sel">
+                    <select id="cur_cls" v-model="form.current_class">
+                      <option value="">Not currently in school</option>
+                      <optgroup v-for="g in classGroups" :key="g.label" :label="g.label">
+                        <option v-for="o in g.options" :key="o">{{ o }}</option>
+                      </optgroup>
+                    </select>
+                    <i class="fa-solid fa-chevron-down"></i>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="gps">GhanaPost GPS</label>
+                  <input id="gps" v-model="form.ghana_post" placeholder="e.g. GA-123-4567" maxlength="20" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="addr1">Home address</label>
+                <input id="addr1" v-model="form.address_line1" placeholder="Address line 1" />
+              </div>
+              <div class="field">
+                <input v-model="form.address_line2" placeholder="Address line 2 (optional)" />
+              </div>
+              <div class="row-2">
+                <div class="field">
+                  <input v-model="form.town_city" placeholder="Town / City" />
+                </div>
+                <div class="field">
+                  <div class="sel">
+                    <select v-model="form.region">
+                      <option value="">Region</option>
+                      <option v-for="r in regions" :key="r">{{ r }}</option>
+                    </select>
+                    <i class="fa-solid fa-chevron-down"></i>
+                  </div>
+                </div>
+              </div>
+
             <div class="field">
               <label for="notes">Anything else we should know?</label>
               <textarea id="notes" v-model="form.notes" :maxlength="NOTES_MAX" rows="3" placeholder="Siblings at NISDAS · a preferred start date · anything we should be aware of"></textarea>
@@ -256,13 +378,14 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
             </div>
 
             <div class="nav">
-              <RouterLink to="/" class="btn-ghost">Cancel</RouterLink>
-              <button type="submit" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button>
+              <RouterLink v-if="!props.embed" to="/" class="btn-ghost">Cancel</RouterLink>
+              <button v-if="!props.embed" type="submit" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button>
             </div>
           </form>
 
           <!-- ── STEP 2: Parent / Guardian ── -->
-          <form v-else-if="step === 1" key="s1" class="pane" @submit.prevent="next" novalidate>
+          <form v-if="props.embed || step === 1" key="s1" class="pane" @submit.prevent="next" novalidate>
+            <div v-if="props.embed" class="embed-section-head">PARENT / GUARDIAN INFORMATION</div>
             <h1>About you</h1>
 
             <div class="row-2 ratio">
@@ -331,17 +454,77 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
               <small v-if="show('email')" class="err">{{ errors.email }}</small>
             </div>
 
+            <!-- Guardian's address (optional) -->
+            <div class="field">
+              <label>Guardian&apos;s address</label>
+              <input v-model="form.parent_address_line1" placeholder="Address line 1 (optional — use if different from the pupil&apos;s)" />
+            </div>
+            <div class="row-2">
+              <div class="field">
+                <input v-model="form.parent_town_city" placeholder="Town / City" />
+              </div>
+              <div class="field">
+                <div class="sel">
+                  <select v-model="form.parent_region">
+                    <option value="">Region</option>
+                    <option v-for="r in regions" :key="r">{{ r }}</option>
+                  </select>
+                  <i class="fa-solid fa-chevron-down"></i>
+                </div>
+              </div>
+            </div>
+
+            <!-- Add a second guardian (Cognito-style repeatable group) -->
+            <button v-if="!show_second_guardian" type="button" class="add-guardian" @click="show_second_guardian = true">
+              <i class="fa-solid fa-plus"></i> Add a second parent / guardian
+            </button>
+            <section v-else class="g2-block">
+              <header class="g2-head">
+                <h3>Second parent / guardian</h3>
+                <button type="button" class="g2-remove" @click="show_second_guardian = false; form.parent2_name=''; form.parent2_relationship=''; form.parent2_phone=''; form.parent2_email=''">
+                  <i class="fa-solid fa-xmark"></i> Remove
+                </button>
+              </header>
+              <div class="row-2 ratio">
+                <div class="field">
+                  <label for="p2_name">Name</label>
+                  <input id="p2_name" v-model="form.parent2_name" placeholder="e.g. Mrs. Ama Serwaa" />
+                </div>
+                <div class="field">
+                  <label for="p2_rel">Relationship</label>
+                  <div class="sel">
+                    <select id="p2_rel" v-model="form.parent2_relationship">
+                      <option value="">Select</option>
+                      <option v-for="r in relationships" :key="r">{{ r }}</option>
+                    </select>
+                    <i class="fa-solid fa-chevron-down"></i>
+                  </div>
+                </div>
+              </div>
+              <div class="row-2">
+                <div class="field">
+                  <label for="p2_phone">Phone</label>
+                  <input id="p2_phone" v-model="form.parent2_phone" type="tel" inputmode="tel" placeholder="024 123 4567" />
+                </div>
+                <div class="field">
+                  <label for="p2_email">Email</label>
+                  <input id="p2_email" v-model="form.parent2_email" type="email" inputmode="email" placeholder="you@example.com" />
+                </div>
+              </div>
+            </section>
+
             <div class="nav">
-              <button type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
-              <button type="submit" class="btn-primary">Review <i class="fa-solid fa-arrow-right"></i></button>
+              <button v-if="!props.embed" type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
+              <button v-if="!props.embed" type="submit" class="btn-primary">Review <i class="fa-solid fa-arrow-right"></i></button>
             </div>
           </form>
 
           <!-- ── STEP 3: Review & submit ── -->
-          <form v-else key="s2" class="pane" @submit.prevent="submit" novalidate>
+          <form v-if="props.embed || step === 2" key="s2" class="pane" @submit.prevent="submit" novalidate>
+            
             <h1>Quick review</h1>
 
-            <div class="review">
+            <div v-if="!props.embed" class="review">
               <article class="rv">
                 <header><h3>Student</h3><button type="button" class="link-btn" @click="go(0)">Edit</button></header>
                 <dl>
@@ -373,7 +556,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
             <Transition name="grow"><p v-if="serverError" class="server-err" role="alert">{{ serverError }}</p></Transition>
 
             <div class="nav">
-              <button type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
+              <button v-if="!props.embed" type="button" class="btn-ghost" @click="back"><i class="fa-solid fa-arrow-left"></i> Back</button>
               <button type="submit" class="btn-primary" :disabled="submitting">
                 <i v-if="submitting" class="fa-solid fa-circle-notch fa-spin"></i>
                 <i v-else class="fa-solid fa-paper-plane"></i>
@@ -381,7 +564,7 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
               </button>
             </div>
           </form>
-        </Transition>
+        </div>
       </section>
     </div>
   </div>
@@ -591,4 +774,149 @@ const fmtDob = computed(() => form.date_of_birth ? new Date(form.date_of_birth).
 .alerts-optin input { position: absolute; opacity: 0; pointer-events: none; }
 .alerts-optin .box { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #86efac; background: #fff; display: grid; place-items: center; color: transparent; flex-shrink: 0; margin-top: 1px; transition: background .15s, border-color .15s, color .15s; font-size: 10px; }
 .alerts-optin input:checked ~ .box { background: linear-gradient(135deg, #0e7a44, #065f34); border-color: #065f34; color: #fff; }
+
+.add-guardian { width: 100%; height: 44px; border: 1.5px dashed var(--nis-line-2); border-radius: 10px; background: #f8fafc; color: var(--nis-ink-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; transition: border-color .15s, color .15s, background .15s; }
+.add-guardian:hover { border-color: var(--nis-royal); color: var(--nis-royal); background: #eef2fd; }
+.g2-block { background: #f8fafc; border: 1px solid var(--nis-line); border-radius: 12px; padding: 16px 18px; margin-top: 10px; }
+.g2-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.g2-head h3 { font-size: 13px; font-weight: 800; color: var(--nis-navy); margin: 0; letter-spacing: -.1px; }
+.g2-remove { background: transparent; border: 0; font: inherit; font-size: 12px; font-weight: 700; color: #c62828; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.g2-remove:hover { text-decoration: underline; }
+
+/* ── Embed mode: drop the full-page chrome, render as a plain card ── */
+.apply-page.embed { min-height: 0; background: transparent; display: block; padding: 0; }
+.apply-page.embed .apply-shell { display: block; min-height: 0; grid-template-columns: 1fr; margin: 0; background: #fff; border-radius: 0; box-shadow: none; overflow: visible; }
+.apply-page.embed .form-side { padding: 28px 36px 32px; justify-content: flex-start; }
+.apply-page.embed .pane { max-width: none; }
+.apply-page.embed .success-wrap { min-height: 0; padding: 48px 20px; background: transparent; }
+.apply-page.embed .success-card { box-shadow: 0 10px 40px rgba(15,23,64,0.08); }
+.apply-page.embed .step-rail { display: none; }
+.apply-page.embed .pane h1 { font-size: 22px; margin: 0 0 22px; letter-spacing: -0.3px; }
+/* Embed v9: boxed outlined fields, section headers, matches professional SMS admission forms */
+.apply-page.embed .pane h1 { display: none; }
+.apply-page.embed .field { margin-bottom: 16px !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.apply-page.embed .field label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1a2233;
+  letter-spacing: 0;
+  text-transform: none;
+  margin-bottom: 6px;
+  display: block;
+}
+.apply-page.embed .field label em {
+  color: #dc2626;
+  font-style: normal;
+  margin-left: 2px;
+}
+.apply-page.embed .field input,
+.apply-page.embed .field select,
+.apply-page.embed .field textarea,
+.apply-page.embed .field .phone-input {
+  height: 38px;
+  font-size: 13.5px;
+  background: #fff;
+  border: 1px solid #c3cad8;
+  border-radius: 4px;
+  padding: 0 10px;
+  box-shadow: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.apply-page.embed .field textarea { height: auto; min-height: 68px; padding: 8px 10px; line-height: 1.5; }
+.apply-page.embed .field input:focus,
+.apply-page.embed .field select:focus,
+.apply-page.embed .field textarea:focus {
+  outline: none;
+  border-color: #2340b0;
+  box-shadow: 0 0 0 2px rgba(35,64,176,.1);
+}
+.apply-page.embed .field.bad input,
+.apply-page.embed .field.bad select,
+.apply-page.embed .field.bad textarea { border-color: #dc2626; box-shadow: 0 0 0 2px rgba(220,38,38,.1); }
+/* Sex segmented: radio-style with NISDAS royal */
+.apply-page.embed .seg {
+  height: 38px;
+  border: 1px solid #c3cad8;
+  border-radius: 4px;
+  background: #fff;
+  overflow: hidden;
+  display: flex;
+}
+.apply-page.embed .seg button {
+  font-size: 13px;
+  background: transparent;
+  color: #5b6478;
+  font-weight: 600;
+  flex: 1;
+  height: 100%;
+  border-radius: 0;
+}
+.apply-page.embed .seg button + button { border-left: 1px solid #e4e7ec; }
+.apply-page.embed .seg button.on { background: #2340b0; color: #fff; }
+/* Rows for 2 and 3 columns */
+.apply-page.embed .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.apply-page.embed .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+/* Address group label spans the whole group */
+.apply-page.embed .addr-group > label { display: block; font-size: 12.5px; font-weight: 700; color: #1a2233; margin-bottom: 8px; }
+.apply-page.embed .addr-group .field { margin-bottom: 10px !important; }
+.apply-page.embed .addr-group .field label { display: none; }
+.apply-page.embed .addr-group .field input,
+.apply-page.embed .addr-group .field select { height: 36px; }
+/* Guardian sub-card matches reference image's grey card */
+.apply-page.embed .guardian-card {
+  background: #f5f7fa;
+  border-radius: 6px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  position: relative;
+}
+.apply-page.embed .guardian-card .gh-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 14px;
+}
+.apply-page.embed .guardian-card .gh-head h3 {
+  font-size: 13.5px; font-weight: 800; color: #1f7a4d; margin: 0; letter-spacing: -.1px;
+}
+.apply-page.embed .guardian-card .gh-remove {
+  background: transparent; border: 0; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; cursor: pointer; color: #5b6478;
+  border: 1px solid #c3cad8;
+}
+.apply-page.embed .guardian-card .gh-remove:hover { color: #dc2626; border-color: #dc2626; }
+/* Add-guardian button matches reference outlined style, NISDAS green */
+.apply-page.embed .add-guardian {
+  background: transparent; border: 1px solid #1f7a4d; color: #1f7a4d;
+  font-weight: 700; font-size: 12.5px; padding: 6px 12px; border-radius: 4px;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  width: auto !important; margin: 8px 0 20px; align-self: flex-start;
+}
+.apply-page.embed .add-guardian:hover { background: #1f7a4d; color: #fff; }
+.apply-page.embed .sel i { right: 10px; }
+.apply-page.embed .sel select { padding-right: 28px; appearance: none; }
+.apply-page.embed .count { font-size: 10.5px; color: #8a93a6; }
+
+@media (max-width: 760px) {
+  .apply-page.embed .form-side { padding: 28px 22px 26px; }
+}
+
+
+/* Compact buttons matching reference image proportions */
+.apply-page.embed .nav { display: flex; justify-content: flex-start; gap: 10px; margin-top: 18px; padding: 0; }
+.apply-page.embed .nav .btn-primary {
+  height: 40px; padding: 0 20px; font-size: 13.5px; font-weight: 700;
+  border-radius: 4px; background: #1f7a4d !important; box-shadow: none !important;
+  gap: 6px;
+}
+.apply-page.embed .nav .btn-primary:hover:not(:disabled) { background: #176139 !important; }
+.apply-page.embed .nav .btn-ghost {
+  height: 40px; padding: 0 16px; font-size: 13.5px;
+  border-radius: 4px;
+}
+
+.apply-page.embed .embed-section-head {
+  font-size: 14px; font-weight: 800; color: #1f7a4d;
+  letter-spacing: .3px; margin: 10px 0 18px;
+  padding-bottom: 8px; border-bottom: 2px solid #e4e7ec;
+}
+.apply-page.embed .pane + .pane { margin-top: 10px; }
 </style>

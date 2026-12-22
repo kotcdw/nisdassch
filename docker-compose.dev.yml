@@ -1,0 +1,45 @@
+# NISDAS dev stack — just the external services (Postgres + Redis).
+# Django and the Vue dev server run on the host (Start NISDAS.bat).
+#
+# Usage:
+#   docker compose -f docker-compose.dev.yml up -d       # start Postgres + Redis
+#   docker compose -f docker-compose.dev.yml ps          # see status
+#   docker compose -f docker-compose.dev.yml down        # stop
+#   docker compose -f docker-compose.dev.yml down -v     # stop + WIPE the dev DB
+#
+# Postgres is exposed on 127.0.0.1:5433 and Redis on 127.0.0.1:6380, so these
+# never clash with another Postgres/Redis you may already have on the default
+# ports.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       nisdas_dev
+      POSTGRES_USER:     nisdas
+      POSTGRES_PASSWORD: devpass
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nisdas"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata-dev:
