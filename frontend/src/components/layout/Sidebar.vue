@@ -53,7 +53,6 @@ const ALL_GROUPS: NavGroup[] = [
   { label: 'Finance', items: [
     { label: 'Fees & billing', icon: 'receipt', to: '/billing', module: 'billing', defaults: { tab: 'invoices' }, sections: [
       { links: [
-        { label: 'Fees overview', icon: 'chart-pie', to: '/billing?tab=overview' },
       ]},
       { title: 'Bills & payments', links: [
         { label: 'Invoices', icon: 'file-invoice', to: '/billing?tab=invoices' },
@@ -68,9 +67,6 @@ const ALL_GROUPS: NavGroup[] = [
       ]},
     ]},
     { label: 'Accounts', icon: 'wallet', to: '/accounts', module: 'finance', defaults: { tab: 'dashboard', sub: 'tb' }, sections: [
-      { links: [
-        { label: 'Overview', icon: 'gauge-high', to: acc('dashboard') },
-      ]},
       { title: 'Day to day', links: [
         { label: 'Income', icon: 'circle-arrow-down', to: acc('income') },
         { label: 'Expenses', icon: 'circle-arrow-up', to: acc('expenses') },

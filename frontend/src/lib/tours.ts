@@ -58,7 +58,6 @@ const T: Tour[] = [
       { target: 'billing.filters', title: 'Chase the right people', body: 'Filter to Overdue or Partially paid to see who still owes. Search works on invoice number, student or admission number.' },
       { target: 'billing.table', title: 'Open an invoice', body: 'Click a row to see fee lines, payment history and the running balance.', action: 'click', actionLabel: 'Click any invoice to continue' },
       { target: 'billing.pay', title: 'Record a payment', body: 'Enter the amount and method (MoMo, cash, bank…). The balance and status update instantly and over-payments are blocked.', optional: true },
-      { target: 'billing.charts', title: 'Trends', body: 'Collections over six months and the split by payment method are on Fees & billing › Fees overview.', optional: true },
     ],
   },
   {
