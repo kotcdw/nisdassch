@@ -160,6 +160,9 @@ const stripeClassFor = (subject: string): string => {
           <span v-if="data?.provider?.ready" class="status"><span class="dot"></span>
             {{ data.provider.model || 'SIONAI' }} · ready</span>
           <span v-else class="status off"><span class="dot"></span> Templates only</span>
+          <router-link to="/ai/analytics" class="hero-set" title="Lesson notes analytics" style="margin-right:6px">
+            <i class="fa-solid fa-chart-column"></i>
+          </router-link>
           <router-link to="/ai/preferences" class="hero-set" title="Teacher AI preferences">
             <i class="fa-solid fa-sliders"></i>
           </router-link>

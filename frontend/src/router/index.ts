@@ -62,6 +62,7 @@ const router = createRouter({
         { path: 'ai',          name: 'ai',          component: () => import('@/views/AIHubView.vue'), meta: { title: 'SIONAI · NISDAS' } },
         { path: 'ai/chat',     name: 'ai_chat',     component: () => import('@/views/AIView.vue'), meta: { module: 'ai', noScroll: true, title: 'Chat with SIONAI · NISDAS' } },
         { path: 'ai/preferences', name: 'ai_preferences', component: () => import('@/views/AIPreferencesView.vue'), meta: { title: 'SIONAI preferences · NISDAS' } },
+        { path: 'ai/analytics', name: 'ai_analytics', component: () => import('@/views/AILessonAnalyticsView.vue'), meta: { module: 'ai', title: 'Lesson Notes Analytics · NISDAS' } },
         { path: 'profile',    name: 'profile',    component: () => import('@/views/ProfileView.vue'), meta: { title: 'User profile · NISDAS' } },
         { path: 'settings',   name: 'settings',   component: () => import('@/views/SettingsView.vue'), meta: { module: 'settings' } },
       ],
