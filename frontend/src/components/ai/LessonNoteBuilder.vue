@@ -144,6 +144,110 @@ async function deletePlan(p: any) {
 function printPlan() { window.print() }
 
 const activeTab = ref<'plan' | 'slides' | 'worksheet' | 'homework' | 'rubric' | 'materials' | 'vocab' | 'script'>('plan')
+const editing = ref<string>('')         // which tab is in edit mode (or '')
+const savingEdit = ref(false)
+const editSnapshot = ref<Record<string, any>>({})  // for Cancel
+
+function startEdit(p: any) {
+  editing.value = activeTab.value
+  // deep clone the editable JSON so Cancel can revert
+  const slot: Record<string, any> = {}
+  const keys = ['phase1', 'phase2', 'phase3', 'assessment', 'remarks',
+                'slides', 'worksheet', 'homework', 'rubric',
+                'materials_list', 'local_vocab', 'teacher_script']
+  for (const k of keys) slot[k] = JSON.parse(JSON.stringify(p[k] ?? (Array.isArray(p[k]) ? [] : (typeof p[k] === 'object' ? {} : ''))))
+  editSnapshot.value = slot
+}
+
+function cancelEdit(p: any) {
+  // revert to snapshot
+  for (const k of Object.keys(editSnapshot.value)) p[k] = editSnapshot.value[k]
+  editing.value = ''
+}
+
+async function saveEdit(p: any) {
+  if (!p?.id) { editing.value = ''; return }
+  savingEdit.value = true
+  try {
+    // map UI tab → payload fields to send
+    const payload: Record<string, any> = {}
+    if (activeTab.value === 'plan') {
+      for (const k of ['phase1','phase2','phase3','assessment','remarks']) payload[k] = p[k]
+    } else if (activeTab.value === 'slides') {
+      payload.slides = p.slides || []
+    } else if (activeTab.value === 'worksheet') {
+      payload.worksheet = p.worksheet || {}
+    } else if (activeTab.value === 'homework') {
+      payload.homework = p.homework || {}
+    } else if (activeTab.value === 'rubric') {
+      payload.rubric = p.rubric || []
+    } else if (activeTab.value === 'materials') {
+      payload.materials_list = p.materials_list || []
+    } else if (activeTab.value === 'vocab') {
+      payload.local_vocab = p.local_vocab || []
+    } else if (activeTab.value === 'script') {
+      payload.teacher_script = p.teacher_script || {}
+    }
+    const { data } = await api.patch(`/ai/lesson-plan/${p.id}/materials/`, payload)
+    p.edit_count = data.edit_count
+    p.last_edited_at = data.last_edited_at
+    editing.value = ''
+  } catch (e: any) {
+    alert('Save failed: ' + (e?.response?.data?.detail || e?.message || 'unknown'))
+  } finally {
+    savingEdit.value = false
+  }
+}
+
+// ─── Downloads ───
+function downloadLesson(p: any, fmt: 'docx' | 'pdf') {
+  if (!p?.id) { alert('Save the lesson first, then download.'); return }
+  // Use the token from the auth store so backend sees the user
+  const url = `/api/v1/ai/lesson-plan/${p.id}/export/${fmt}/`
+  // Use api.get with blob to attach auth headers; then trigger download
+  api.get(url.replace('/api/v1', ''), { responseType: 'blob' }).then(r => {
+    const blob = new Blob([r.data], { type: fmt === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    const cd = r.headers['content-disposition'] || ''
+    const match = cd.match(/filename="?([^";]+)"?/i)
+    link.download = match ? match[1] : `lesson-note.${fmt}`
+    document.body.appendChild(link); link.click(); link.remove()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }).catch(e => {
+    alert('Download failed: ' + (e?.response?.data?.detail || e?.message || 'unknown'))
+  })
+}
+
+// ─── Slide/question/row helpers for inline editing ───
+function addSlide(p: any)      { (p.slides ||= []).push({ title: 'New slide', bullets: [''], notes: '' }) }
+function removeSlide(p: any, i: number) { p.slides.splice(i, 1) }
+function addBullet(s: any)     { (s.bullets ||= []).push('') }
+function removeBullet(s: any, i: number) { s.bullets.splice(i, 1) }
+
+function addWsQ(p: any)        { p.worksheet ||= { questions: [] }; (p.worksheet.questions ||= []).push({ q: '', marks: 1, answer: '' }) }
+function removeWsQ(p: any, i: number) { p.worksheet.questions.splice(i, 1) }
+function addHwQ(p: any)        { p.homework  ||= { questions: [] }; (p.homework.questions  ||= []).push({ q: '', answer: '' }) }
+function removeHwQ(p: any, i: number) { p.homework.questions.splice(i, 1) }
+
+function addRubricRow(p: any)  { (p.rubric ||= []).push({ level: 'New level', score_range: '', descriptor: '' }) }
+function removeRubricRow(p: any, i: number) { p.rubric.splice(i, 1) }
+
+function addMaterial(p: any)   { (p.materials_list ||= []).push({ item: '', purpose: '', sourcing_hint: '' }) }
+function removeMaterial(p: any, i: number) { p.materials_list.splice(i, 1) }
+
+function addVocab(p: any)      { (p.local_vocab ||= []).push({ term: '', twi: '', ewe: '', ga: '' }) }
+function removeVocab(p: any, i: number) { p.local_vocab.splice(i, 1) }
+
+function addScriptLine(p: any, phase: string) {
+  p.teacher_script ||= { intro: [], main: [], closure: [] }
+  p.teacher_script[phase] ||= []
+  p.teacher_script[phase].push('')
+}
+function removeScriptLine(p: any, phase: string, i: number) {
+  p.teacher_script[phase].splice(i, 1)
+}
+
 const TABS = [
   { k: 'plan',      label: 'Plan' },
   { k: 'slides',    label: 'Slides' },
@@ -273,12 +377,32 @@ const planSections = (p: any) => [
         <div>
           <div class="eyebrow">GES Lesson Note{{ saved && view === 'result' ? ' · saved' : '' }}</div>
           <h3>{{ (view === 'result' ? result : detail).subject }} — {{ (view === 'result' ? result : detail).class || (view === 'result' ? result : detail).class_name }}</h3>
+          <div v-if="(view === 'result' ? result : detail).edit_count" class="edited-chip">
+            <i class="fa-solid fa-pen"></i> Edited {{ (view === 'result' ? result : detail).edit_count }}× · {{ new Date((view === 'result' ? result : detail).last_edited_at).toLocaleString() }}
+          </div>
         </div>
         <div class="plan-actions no-print">
-          <button class="btn-ghost" @click="printPlan">Print</button>
-          <button v-if="view === 'result' && !saved" class="btn-green" @click="generate(true)">Save</button>
-          <button v-if="view === 'detail'" class="btn-danger" @click="deletePlan(detail)">Delete</button>
-          <button class="btn-ghost" @click="view = view === 'result' ? 'form' : 'list'">Back</button>
+          <button class="btn-ghost" @click="printPlan" title="Print"><i class="fa-solid fa-print"></i> Print</button>
+          <button class="btn-ghost dl-btn" :disabled="!(view === 'result' ? result : detail).id"
+                  @click="downloadLesson(view === 'result' ? result : detail, 'docx')" title="Download as Word">
+            <i class="fa-solid fa-file-word"></i> Word
+          </button>
+          <button class="btn-ghost dl-btn" :disabled="!(view === 'result' ? result : detail).id"
+                  @click="downloadLesson(view === 'result' ? result : detail, 'pdf')" title="Download as PDF">
+            <i class="fa-solid fa-file-pdf"></i> PDF
+          </button>
+          <button v-if="(view === 'result' ? result : detail).id && !editing"
+                  class="btn-ghost edit-btn" @click="startEdit(view === 'result' ? result : detail)" title="Edit this tab">
+            <i class="fa-solid fa-pen-to-square"></i> Edit
+          </button>
+          <button v-if="editing" class="btn-green" :disabled="savingEdit"
+                  @click="saveEdit(view === 'result' ? result : detail)">
+            {{ savingEdit ? 'Saving…' : 'Save edit' }}
+          </button>
+          <button v-if="editing" class="btn-ghost" @click="cancelEdit(view === 'result' ? result : detail)">Cancel</button>
+          <button v-if="view === 'result' && !saved && !editing" class="btn-green" @click="generate(true)">Save</button>
+          <button v-if="view === 'detail' && !editing" class="btn-danger" @click="deletePlan(detail)">Delete</button>
+          <button v-if="!editing" class="btn-ghost" @click="view = view === 'result' ? 'form' : 'list'">Back</button>
         </div>
       </div>
       <!-- Tab bar — choose which artefact to view/print -->
@@ -299,19 +423,20 @@ const planSections = (p: any) => [
         <section v-show="activeTab === 'plan'" v-for="[title, body, phase] in planSections(p)" :key="title" class="phase">
           <h4>
             {{ title }}
-            <button v-if="phase && view === 'result' && p.id" type="button" class="regen-btn no-print"
+            <button v-if="phase && view === 'result' && p.id && editing !== 'plan'" type="button" class="regen-btn no-print"
               :disabled="regenBusy === phase" @click="regenOpen = regenOpen === phase ? '' : phase">
               <i class="fa-solid fa-rotate" :class="{ 'fa-spin': regenBusy === phase }"></i> Rewrite
             </button>
           </h4>
-          <div v-if="regenOpen === phase" class="regen-panel no-print">
+          <div v-if="regenOpen === phase && editing !== 'plan'" class="regen-panel no-print">
             <input v-model="regenInstruction" type="text" placeholder="How should this phase change? (optional)" />
             <button type="button" class="btn-green" :disabled="regenBusy === phase" @click="regeneratePhase(phase)">
               {{ regenBusy === phase ? 'Rewriting…' : 'Rewrite this section' }}
             </button>
             <button type="button" class="btn-ghost" @click="regenOpen = ''; regenInstruction = ''">Cancel</button>
           </div>
-          <div class="md" v-html="renderMarkdown(body)"></div>
+          <div v-if="editing !== 'plan'" class="md" v-html="renderMarkdown(body)"></div>
+          <textarea v-else-if="phase" class="fld plan-edit" rows="5" v-model="p[phase]"></textarea>
         </section>
 
         <!-- Visual aids pulled from Wikimedia Commons / Openverse -->
@@ -355,95 +480,216 @@ const planSections = (p: any) => [
 
         <!-- ─── Slides tab ─── -->
         <section v-show="activeTab === 'slides'" class="art-panel slides-panel">
-          <div v-if="!(p.slides && p.slides.length)" class="art-empty">No slides generated yet.</div>
-          <article v-for="(s, i) in (p.slides || [])" :key="i" class="slide-card">
-            <div class="slide-no">{{ i + 1 }}</div>
-            <h4>{{ s.title }}</h4>
-            <ul><li v-for="(b, j) in (s.bullets || [])" :key="j">{{ b }}</li></ul>
-            <p v-if="s.notes" class="slide-notes"><b>Teacher notes:</b> {{ s.notes }}</p>
-          </article>
+          <!-- VIEW -->
+          <template v-if="editing !== 'slides'">
+            <div v-if="!(p.slides && p.slides.length)" class="art-empty">No slides generated yet.</div>
+            <article v-for="(s, i) in (p.slides || [])" :key="i" class="slide-card">
+              <div class="slide-no">{{ i + 1 }}</div>
+              <h4>{{ s.title }}</h4>
+              <ul><li v-for="(b, j) in (s.bullets || [])" :key="j">{{ b }}</li></ul>
+              <p v-if="s.notes" class="slide-notes"><b>Teacher notes:</b> {{ s.notes }}</p>
+            </article>
+          </template>
+          <!-- EDIT -->
+          <template v-else>
+            <article v-for="(s, i) in (p.slides || [])" :key="i" class="slide-card edit-card">
+              <div class="slide-no">{{ i + 1 }}</div>
+              <button class="row-del" @click="removeSlide(p, i)" title="Delete slide"><i class="fa-solid fa-trash"></i></button>
+              <label class="fld-lbl">Title</label>
+              <input class="fld" v-model="s.title" />
+              <label class="fld-lbl">Bullets</label>
+              <div v-for="(b, j) in (s.bullets || [])" :key="j" class="bul-row">
+                <input class="fld" v-model="s.bullets[j]" />
+                <button class="row-del-sm" @click="removeBullet(s, j)">×</button>
+              </div>
+              <button class="add-row" @click="addBullet(s)"><i class="fa-solid fa-plus"></i> Add bullet</button>
+              <label class="fld-lbl">Teacher notes</label>
+              <textarea class="fld" rows="2" v-model="s.notes"></textarea>
+            </article>
+            <button class="add-row big" @click="addSlide(p)"><i class="fa-solid fa-plus"></i> Add slide</button>
+          </template>
         </section>
 
         <!-- ─── Worksheet tab ─── -->
         <section v-show="activeTab === 'worksheet'" class="art-panel sheet-panel">
-          <div v-if="!(p.worksheet && (p.worksheet.questions || []).length)" class="art-empty">No worksheet generated yet.</div>
+          <template v-if="editing !== 'worksheet'">
+            <div v-if="!(p.worksheet && (p.worksheet.questions || []).length)" class="art-empty">No worksheet generated yet.</div>
+            <template v-else>
+              <h4>{{ p.worksheet.title || 'Practice worksheet' }}</h4>
+              <p v-if="p.worksheet.instructions" class="sheet-instr">{{ p.worksheet.instructions }}</p>
+              <ol class="sheet-qs">
+                <li v-for="(q, i) in p.worksheet.questions" :key="i">
+                  <div class="q-text">{{ q.q }} <span v-if="q.marks" class="q-marks">[{{ q.marks }}]</span></div>
+                  <div v-if="q.answer" class="q-answer"><b>Answer:</b> {{ q.answer }}</div>
+                </li>
+              </ol>
+              <p v-if="p.worksheet.total_marks" class="sheet-total"><b>Total marks:</b> {{ p.worksheet.total_marks }}</p>
+            </template>
+          </template>
           <template v-else>
-            <h4>{{ p.worksheet.title || 'Practice worksheet' }}</h4>
-            <p v-if="p.worksheet.instructions" class="sheet-instr">{{ p.worksheet.instructions }}</p>
-            <ol class="sheet-qs">
-              <li v-for="(q, i) in p.worksheet.questions" :key="i">
-                <div class="q-text">{{ q.q }} <span v-if="q.marks" class="q-marks">[{{ q.marks }}]</span></div>
-                <div v-if="q.answer" class="q-answer"><b>Answer:</b> {{ q.answer }}</div>
-              </li>
-            </ol>
-            <p v-if="p.worksheet.total_marks" class="sheet-total"><b>Total marks:</b> {{ p.worksheet.total_marks }}</p>
+            <label class="fld-lbl">Title</label>
+            <input class="fld" v-model="(p.worksheet ||= {}).title" />
+            <label class="fld-lbl">Instructions</label>
+            <textarea class="fld" rows="2" v-model="p.worksheet.instructions"></textarea>
+            <label class="fld-lbl">Questions</label>
+            <div v-for="(q, i) in (p.worksheet.questions || [])" :key="i" class="q-edit">
+              <div class="q-head">
+                <span class="q-num">{{ i + 1 }}.</span>
+                <input class="fld marks" type="number" v-model.number="q.marks" placeholder="marks" />
+                <button class="row-del-sm" @click="removeWsQ(p, i)">×</button>
+              </div>
+              <textarea class="fld" rows="2" v-model="q.q" placeholder="Question"></textarea>
+              <input class="fld" v-model="q.answer" placeholder="Answer" />
+            </div>
+            <button class="add-row" @click="addWsQ(p)"><i class="fa-solid fa-plus"></i> Add question</button>
+            <label class="fld-lbl">Total marks</label>
+            <input class="fld marks" type="number" v-model.number="p.worksheet.total_marks" />
           </template>
         </section>
 
         <!-- ─── Homework tab ─── -->
         <section v-show="activeTab === 'homework'" class="art-panel sheet-panel">
-          <div v-if="!(p.homework && (p.homework.questions || []).length)" class="art-empty">No homework generated yet.</div>
+          <template v-if="editing !== 'homework'">
+            <div v-if="!(p.homework && (p.homework.questions || []).length)" class="art-empty">No homework generated yet.</div>
+            <template v-else>
+              <h4>{{ p.homework.title || 'Homework' }}</h4>
+              <p v-if="p.homework.instructions" class="sheet-instr">{{ p.homework.instructions }}</p>
+              <p v-if="p.homework.due_in_days" class="sheet-due">Due in {{ p.homework.due_in_days }} day(s).</p>
+              <ol class="sheet-qs">
+                <li v-for="(q, i) in p.homework.questions" :key="i">
+                  <div class="q-text">{{ q.q }}</div>
+                  <div v-if="q.answer" class="q-answer"><b>Answer:</b> {{ q.answer }}</div>
+                </li>
+              </ol>
+            </template>
+          </template>
           <template v-else>
-            <h4>{{ p.homework.title || 'Homework' }}</h4>
-            <p v-if="p.homework.instructions" class="sheet-instr">{{ p.homework.instructions }}</p>
-            <p v-if="p.homework.due_in_days" class="sheet-due">Due in {{ p.homework.due_in_days }} day(s).</p>
-            <ol class="sheet-qs">
-              <li v-for="(q, i) in p.homework.questions" :key="i">
-                <div class="q-text">{{ q.q }}</div>
-                <div v-if="q.answer" class="q-answer"><b>Answer:</b> {{ q.answer }}</div>
-              </li>
-            </ol>
+            <label class="fld-lbl">Title</label>
+            <input class="fld" v-model="(p.homework ||= {}).title" />
+            <label class="fld-lbl">Instructions</label>
+            <textarea class="fld" rows="2" v-model="p.homework.instructions"></textarea>
+            <label class="fld-lbl">Due in (days)</label>
+            <input class="fld marks" type="number" v-model.number="p.homework.due_in_days" />
+            <label class="fld-lbl">Questions</label>
+            <div v-for="(q, i) in (p.homework.questions || [])" :key="i" class="q-edit">
+              <div class="q-head">
+                <span class="q-num">{{ i + 1 }}.</span>
+                <button class="row-del-sm" @click="removeHwQ(p, i)">×</button>
+              </div>
+              <textarea class="fld" rows="2" v-model="q.q" placeholder="Question"></textarea>
+              <input class="fld" v-model="q.answer" placeholder="Answer" />
+            </div>
+            <button class="add-row" @click="addHwQ(p)"><i class="fa-solid fa-plus"></i> Add question</button>
           </template>
         </section>
 
         <!-- ─── Rubric tab ─── -->
         <section v-show="activeTab === 'rubric'" class="art-panel rubric-panel">
-          <div v-if="!(p.rubric && p.rubric.length)" class="art-empty">No rubric generated yet.</div>
-          <table v-else class="rubric-table">
-            <thead><tr><th>Level</th><th>Score</th><th>Descriptor</th></tr></thead>
-            <tbody>
-              <tr v-for="(r, i) in p.rubric" :key="i" :class="'lvl-' + i">
-                <td><b>{{ r.level }}</b></td>
-                <td>{{ r.score_range }}</td>
-                <td>{{ r.descriptor }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <template v-if="editing !== 'rubric'">
+            <div v-if="!(p.rubric && p.rubric.length)" class="art-empty">No rubric generated yet.</div>
+            <table v-else class="rubric-table">
+              <thead><tr><th>Level</th><th>Score</th><th>Descriptor</th></tr></thead>
+              <tbody>
+                <tr v-for="(r, i) in p.rubric" :key="i" :class="'lvl-' + i">
+                  <td><b>{{ r.level }}</b></td>
+                  <td>{{ r.score_range }}</td>
+                  <td>{{ r.descriptor }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+          <template v-else>
+            <table class="rubric-table edit-table">
+              <thead><tr><th>Level</th><th>Score</th><th>Descriptor</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="(r, i) in (p.rubric || [])" :key="i">
+                  <td><input class="fld sm" v-model="r.level" /></td>
+                  <td><input class="fld sm" v-model="r.score_range" /></td>
+                  <td><textarea class="fld" rows="2" v-model="r.descriptor"></textarea></td>
+                  <td><button class="row-del-sm" @click="removeRubricRow(p, i)">×</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <button class="add-row" @click="addRubricRow(p)"><i class="fa-solid fa-plus"></i> Add row</button>
+          </template>
         </section>
 
         <!-- ─── Materials tab ─── -->
         <section v-show="activeTab === 'materials'" class="art-panel mat-panel">
-          <div v-if="!(p.materials_list && p.materials_list.length)" class="art-empty">No materials list generated yet.</div>
-          <ul v-else class="mat-list">
-            <li v-for="(m, i) in p.materials_list" :key="i" class="mat-item">
-              <div class="mat-head"><b>{{ m.item }}</b> <span class="mat-purpose">{{ m.purpose }}</span></div>
-              <div v-if="m.sourcing_hint" class="mat-hint">{{ m.sourcing_hint }}</div>
-            </li>
-          </ul>
+          <template v-if="editing !== 'materials'">
+            <div v-if="!(p.materials_list && p.materials_list.length)" class="art-empty">No materials list generated yet.</div>
+            <ul v-else class="mat-list">
+              <li v-for="(m, i) in p.materials_list" :key="i" class="mat-item">
+                <div class="mat-head"><b>{{ m.item }}</b> <span class="mat-purpose">{{ m.purpose }}</span></div>
+                <div v-if="m.sourcing_hint" class="mat-hint">{{ m.sourcing_hint }}</div>
+              </li>
+            </ul>
+          </template>
+          <template v-else>
+            <div v-for="(m, i) in (p.materials_list || [])" :key="i" class="mat-item edit-row">
+              <button class="row-del-sm" @click="removeMaterial(p, i)">×</button>
+              <label class="fld-lbl">Item</label>
+              <input class="fld" v-model="m.item" />
+              <label class="fld-lbl">Purpose</label>
+              <input class="fld" v-model="m.purpose" />
+              <label class="fld-lbl">Sourcing hint</label>
+              <input class="fld" v-model="m.sourcing_hint" />
+            </div>
+            <button class="add-row" @click="addMaterial(p)"><i class="fa-solid fa-plus"></i> Add material</button>
+          </template>
         </section>
 
         <!-- ─── Local vocab tab ─── -->
         <section v-show="activeTab === 'vocab'" class="art-panel vocab-panel">
-          <div v-if="!(p.local_vocab && p.local_vocab.length)" class="art-empty">No vocabulary generated yet.</div>
-          <table v-else class="vocab-table">
-            <thead><tr><th>English</th><th>Twi</th><th>Ewe</th><th>Ga</th></tr></thead>
-            <tbody>
-              <tr v-for="(v, i) in p.local_vocab" :key="i">
-                <td><b>{{ v.term }}</b></td><td>{{ v.twi }}</td><td>{{ v.ewe }}</td><td>{{ v.ga }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <template v-if="editing !== 'vocab'">
+            <div v-if="!(p.local_vocab && p.local_vocab.length)" class="art-empty">No vocabulary generated yet.</div>
+            <table v-else class="vocab-table">
+              <thead><tr><th>English</th><th>Twi</th><th>Ewe</th><th>Ga</th></tr></thead>
+              <tbody>
+                <tr v-for="(v, i) in p.local_vocab" :key="i">
+                  <td><b>{{ v.term }}</b></td><td>{{ v.twi }}</td><td>{{ v.ewe }}</td><td>{{ v.ga }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+          <template v-else>
+            <table class="vocab-table edit-table">
+              <thead><tr><th>English</th><th>Twi</th><th>Ewe</th><th>Ga</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="(v, i) in (p.local_vocab || [])" :key="i">
+                  <td><input class="fld sm" v-model="v.term" /></td>
+                  <td><input class="fld sm" v-model="v.twi" /></td>
+                  <td><input class="fld sm" v-model="v.ewe" /></td>
+                  <td><input class="fld sm" v-model="v.ga" /></td>
+                  <td><button class="row-del-sm" @click="removeVocab(p, i)">×</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <button class="add-row" @click="addVocab(p)"><i class="fa-solid fa-plus"></i> Add term</button>
+          </template>
         </section>
 
         <!-- ─── Teacher script tab ─── -->
         <section v-show="activeTab === 'script'" class="art-panel script-panel">
-          <div v-if="!p.teacher_script || !Object.keys(p.teacher_script).length" class="art-empty">No script generated yet.</div>
+          <template v-if="editing !== 'script'">
+            <div v-if="!p.teacher_script || !Object.keys(p.teacher_script).length" class="art-empty">No script generated yet.</div>
+            <template v-else>
+              <div v-for="phaseKey in ['intro', 'main', 'closure']" :key="phaseKey" class="script-phase">
+                <h5>{{ phaseKey === 'intro' ? 'Introduction' : phaseKey === 'main' ? 'Main' : 'Closure' }}</h5>
+                <ul>
+                  <li v-for="(line, i) in (p.teacher_script[phaseKey] || [])" :key="i">{{ line }}</li>
+                </ul>
+              </div>
+            </template>
+          </template>
           <template v-else>
-            <div v-for="phaseKey in ['intro', 'main', 'closure']" :key="phaseKey" class="script-phase">
+            <div v-for="phaseKey in ['intro', 'main', 'closure']" :key="phaseKey" class="script-phase edit-script">
               <h5>{{ phaseKey === 'intro' ? 'Introduction' : phaseKey === 'main' ? 'Main' : 'Closure' }}</h5>
-              <ul>
-                <li v-for="(line, i) in (p.teacher_script[phaseKey] || [])" :key="i">{{ line }}</li>
-              </ul>
+              <div v-for="(line, i) in ((p.teacher_script ||= {})[phaseKey] || [])" :key="i" class="bul-row">
+                <input class="fld" v-model="p.teacher_script[phaseKey][i]" />
+                <button class="row-del-sm" @click="removeScriptLine(p, phaseKey, i)">×</button>
+              </div>
+              <button class="add-row" @click="addScriptLine(p, phaseKey)"><i class="fa-solid fa-plus"></i> Add line</button>
             </div>
           </template>
         </section>
@@ -638,5 +884,48 @@ const planSections = (p: any) => [
 @media print {
   .artefact-tabs { display:none; }
   .art-panel { break-inside:avoid; }
+}
+
+
+/* ─── In-app editing ─── */
+.plan-actions .dl-btn { gap:4px; }
+.plan-actions .edit-btn { border-color: var(--accent, #047857); color: var(--accent, #047857); }
+.edited-chip { display:inline-block; margin-top:6px; font-size:11px; color:#6b7280; background:#f3f4f6; padding:2px 8px; border-radius:999px; }
+
+.fld-lbl { display:block; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:#6b7280; margin:10px 0 4px; }
+.fld { width:100%; padding:7px 10px; border:1px solid #e5e7eb; border-radius:6px; font-size:14px; font-family:inherit; box-sizing:border-box; }
+.fld:focus { outline:none; border-color:#047857; box-shadow:0 0 0 2px rgba(4,120,87,.15); }
+.fld.sm { padding:5px 8px; font-size:13px; }
+.fld.marks { width:80px; display:inline-block; }
+textarea.fld { resize:vertical; min-height:60px; }
+textarea.plan-edit { font-family:inherit; font-size:14px; min-height:120px; }
+
+.bul-row { display:flex; gap:6px; margin-bottom:5px; align-items:center; }
+.bul-row .fld { flex:1; }
+
+.row-del { position:absolute; top:12px; right:50px; background:transparent; border:none; color:#dc2626; cursor:pointer; padding:4px 8px; }
+.row-del-sm { background:transparent; border:none; color:#dc2626; cursor:pointer; font-size:18px; line-height:1; padding:0 6px; }
+.row-del-sm:hover { color:#991b1b; }
+
+.add-row { background:transparent; border:1px dashed #d1d5db; color:#6b7280; padding:7px 14px; border-radius:6px; margin-top:8px; cursor:pointer; font-size:13px; }
+.add-row:hover { border-color:#047857; color:#047857; }
+.add-row.big { display:block; width:100%; margin-top:16px; padding:12px; }
+
+.slide-card.edit-card { background:#fafafa; }
+
+.q-edit { padding:10px 12px; background:#f9fafb; border-radius:6px; margin-bottom:10px; }
+.q-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.q-num { font-weight:600; color:#6b7280; }
+
+.edit-table td { padding:4px 6px !important; }
+.edit-table .fld { margin:0; }
+
+.mat-item.edit-row { position:relative; padding:12px 14px; background:#f9fafb; }
+.mat-item.edit-row .row-del-sm { position:absolute; top:8px; right:8px; }
+
+.edit-script { padding:10px 14px; background:#f9fafb; border-radius:6px; margin-bottom:12px; }
+
+@media print {
+  .plan-edit, .fld, .add-row, .row-del-sm, .row-del, .edit-card .row-del { display:none !important; }
 }
 </style>
