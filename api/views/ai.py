@@ -827,6 +827,76 @@ class LessonPlanRegenerateView(APIView):
         return Response({'phase': phase, 'value': new_val})
 
 
+class LessonPlanMaterialPatchView(APIView):
+    """PATCH /ai/lesson-plan/<id>/materials/ → teachers edit artefacts in-app.
+
+    Accepts a JSON body with any subset of the editable fields. Only the fields
+    present in the request are overwritten; everything else stays as it is, so
+    a teacher editing just the worksheet does not blow away the slides.
+
+    Editable JSON fields:
+      slides, worksheet, homework, rubric, materials_list, local_vocab,
+      teacher_script
+    Editable text fields:
+      rpk, tlms, phase1, phase2, phase3, assessment, remarks,
+      core_competencies, indicator, strand, sub_strand
+
+    Each successful save bumps edit_count, stamps last_edited_at, and records
+    edited_by for the analytics dashboard.
+    """
+
+    permission_classes = [CanSeeAcademics]
+
+    JSON_FIELDS = {'slides', 'worksheet', 'homework', 'rubric',
+                   'materials_list', 'local_vocab', 'teacher_script'}
+    TEXT_FIELDS = {'rpk', 'tlms', 'phase1', 'phase2', 'phase3',
+                   'assessment', 'remarks', 'core_competencies',
+                   'indicator', 'strand', 'sub_strand'}
+
+    def patch(self, request, pk):
+        lp = LessonPlan.objects.filter(pk=pk).first()
+        if not lp:
+            return Response({'detail': 'Not found.'}, status=404)
+
+        user = request.user
+        is_admin = bool(getattr(user, 'is_superuser', False)) or getattr(user, 'role', '') in ('head', 'admin')
+        if lp.teacher_id != user.id and not is_admin:
+            return Response({'detail': 'Not yours.'}, status=403)
+
+        data = request.data or {}
+        if not isinstance(data, dict):
+            return Response({'detail': 'Body must be a JSON object.'}, status=400)
+
+        updated = []
+        for k, v in data.items():
+            if k in self.JSON_FIELDS:
+                if v is not None and not isinstance(v, (list, dict)):
+                    return Response({'detail': f'{k} must be a list or object.'}, status=400)
+                setattr(lp, k, v if v is not None else ([] if k != 'worksheet' and k != 'homework' and k != 'teacher_script' else {}))
+                updated.append(k)
+            elif k in self.TEXT_FIELDS:
+                if v is not None and not isinstance(v, str):
+                    return Response({'detail': f'{k} must be a string.'}, status=400)
+                setattr(lp, k, v or '')
+                updated.append(k)
+
+        if not updated:
+            return Response({'detail': 'Nothing editable in body.'}, status=400)
+
+        from django.utils import timezone
+        lp.last_edited_at = timezone.now()
+        lp.edited_by = user
+        lp.edit_count = (lp.edit_count or 0) + 1
+        lp.save(update_fields=updated + ['last_edited_at', 'edited_by', 'edit_count'])
+
+        return Response({
+            'ok': True,
+            'updated': updated,
+            'edit_count': lp.edit_count,
+            'last_edited_at': lp.last_edited_at.isoformat(),
+        })
+
+
 class LessonPlanExportView(APIView):
     """GET /ai/lesson-plan/<id>/export/<format>/ → downloads .docx or .pdf.
 

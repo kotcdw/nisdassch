@@ -82,6 +82,13 @@ class LessonPlan(models.Model):
     snippets_used      = models.JSONField(default=list, blank=True,
                                           help_text='Slugs of prompt snippets used in this generation.')
 
+    # Edit tracking (in-app material editing)
+    last_edited_at = models.DateTimeField(null=True, blank=True)
+    edited_by      = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                       on_delete=models.SET_NULL,
+                                       related_name='edited_lesson_plans')
+    edit_count     = models.PositiveIntegerField(default=0)
+
     class Meta:
         ordering = ['-created_at']
 
