@@ -1,0 +1,11 @@
+[
+  {"lang": "english", "url": "https://globalstorybooks.net/ghana/"},
+  {"lang": "twi",     "url": "https://globalstorybooks.net/twi/"},
+  {"lang": "ewe",     "url": "https://globalstorybooks.net/ewe/"},
+  {"lang": "dag",     "url": "https://globalstorybooks.net/dagbani/"},
+  {"lang": "gaa",     "url": "https://globalstorybooks.net/ga/"},
+  {"lang": "fat",     "url": "https://globalstorybooks.net/fante/"},
+  {"lang": "dga",     "url": "https://globalstorybooks.net/dagaare/"},
+  {"lang": "nzi",     "url": "https://globalstorybooks.net/nzema/"},
+  {"lang": "gjn",     "url": "https://globalstorybooks.net/gonja/"}
+]
