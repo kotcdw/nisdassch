@@ -23,6 +23,13 @@ function onKey(e: KeyboardEvent) {
 watch(() => [ai.messages.length, ai.sending], async () => {
   await nextTick(); if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
 })
+// The backend appends a plain-text '**Sources**' block for printers / older clients;
+// here we hide it because we render structured badges instead.
+function stripFooter(s: string): string {
+  if (!s) return ''
+  const idx = s.indexOf('\n\n**Sources**')
+  return idx >= 0 ? s.slice(0, idx) : s
+}
 defineExpose({ send })
 </script>
 
@@ -43,9 +50,23 @@ defineExpose({ send })
       <div v-for="m in ai.messages" :key="m.id" class="row" :class="m.role">
         <SionaiAvatar v-if="m.role === 'assistant'" :size="compact ? 26 : 30" class="av" />
         <div class="bubble-wrap">
-          <div class="bubble md" v-if="m.role === 'assistant'" v-html="renderMarkdown(m.content)"></div>
+          <div class="bubble md" v-if="m.role === 'assistant'" v-html="renderMarkdown(stripFooter(m.content))"></div>
           <div class="bubble" v-else>{{ m.content }}</div>
-          <div class="meta">{{ m.role === 'assistant' ? 'SIONAI' : 'You' }} · {{ fmt(m.created_at) }}</div>
+
+          <!-- Citations: small source badges under the reply -->
+          <div v-if="m.role === 'assistant' && m.citations && m.citations.length" class="cites">
+            <a v-for="c in m.citations" :key="c.n" :href="c.url" target="_blank" rel="noopener"
+               class="cite-badge" :title="c.title">
+              <span class="cite-n">{{ c.n }}</span>
+              <span class="cite-src">{{ c.source }}</span>
+            </a>
+          </div>
+
+          <div class="meta">
+            {{ m.role === 'assistant' ? 'SIONAI' : 'You' }}
+            <span v-if="m.provider" class="prov">· {{ m.provider }}</span>
+            · {{ fmt(m.created_at) }}
+          </div>
         </div>
       </div>
 
@@ -110,4 +131,14 @@ defineExpose({ send })
 .md :deep(strong) { color:#121f5c; font-weight:700; }
 .md :deep(code) { background:#fff; border:1px solid #e3e7ee; border-radius:5px; padding:1px 5px; font-size:12.5px; font-family:ui-monospace,Menlo,Consolas,monospace; }
 .md :deep(a) { color:#2340b0; text-decoration:underline; }
+
+/* Citation badges */
+.cites { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; padding:0; }
+.cite-badge { display:inline-flex; align-items:center; gap:5px; padding:3px 9px 3px 4px; border-radius:999px; background:#fff; border:1px solid var(--nis-line); text-decoration:none; color:var(--nis-ink-2); font-size:11px; font-weight:600; transition:all .12s; }
+.cite-badge:hover { border-color:var(--nis-brand); color:var(--nis-brand); background:var(--nis-brand-soft); }
+.cite-n { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; background:var(--nis-brand); color:#fff; font-size:10px; font-weight:700; }
+.cite-src { white-space:nowrap; max-width:180px; overflow:hidden; text-overflow:ellipsis; }
+
+/* Provider tag — tiny grey chip beside the SIONAI label */
+.prov { color:var(--nis-ink-3, #94a3b8); font-size:10.5px; font-weight:500; text-transform:lowercase; }
 </style>

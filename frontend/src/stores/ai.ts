@@ -1,7 +1,15 @@
 import { defineStore } from 'pinia'
 import { api } from '@/lib/api'
 
-export interface AiMessage { id: number; role: 'user' | 'assistant' | 'system'; content: string; created_at: string }
+export interface Citation { n: number; source: string; title: string; url: string; license?: string }
+export interface AiMessage {
+  id: number
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  created_at: string
+  citations?: Citation[]
+  provider?: string
+}
 export interface AiConversation { id: number; title: string; updated_at: string; messages?: AiMessage[] }
 export interface SuggestionGroup { key: string; label: string; icon: string; color: string; prompts: string[] }
 
@@ -41,7 +49,10 @@ export const useAiStore = defineStore('ai', {
         const conv: AiConversation = data.conversation
         const isNew = !this.current
         this.current = conv
-        this.messages.push(data.reply)
+        const reply: AiMessage = { ...data.reply }
+        if (Array.isArray(data.citations) && data.citations.length) reply.citations = data.citations
+        if (data.provider) reply.provider = data.provider
+        this.messages.push(reply)
         if (isNew) this.conversations.unshift(conv)
         else {
           const i = this.conversations.findIndex(c => c.id === conv.id)
