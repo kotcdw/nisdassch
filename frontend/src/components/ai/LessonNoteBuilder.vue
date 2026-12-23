@@ -143,6 +143,18 @@ async function deletePlan(p: any) {
 }
 function printPlan() { window.print() }
 
+const activeTab = ref<'plan' | 'slides' | 'worksheet' | 'homework' | 'rubric' | 'materials' | 'vocab' | 'script'>('plan')
+const TABS = [
+  { k: 'plan',      label: 'Plan' },
+  { k: 'slides',    label: 'Slides' },
+  { k: 'worksheet', label: 'Worksheet' },
+  { k: 'homework',  label: 'Homework' },
+  { k: 'rubric',    label: 'Rubric' },
+  { k: 'materials', label: 'Materials' },
+  { k: 'vocab',     label: 'Local vocab' },
+  { k: 'script',    label: 'Script' },
+] as const
+
 const planSections = (p: any) => [
   ['Relevant Previous Knowledge (RPK)', p.rpk || '—', ''],
   ['Teaching / Learning Materials (TLMs)', p.tlms || '—', ''],
@@ -269,8 +281,14 @@ const planSections = (p: any) => [
           <button class="btn-ghost" @click="view = view === 'result' ? 'form' : 'list'">Back</button>
         </div>
       </div>
+      <!-- Tab bar — choose which artefact to view/print -->
+      <nav class="artefact-tabs no-print">
+        <button v-for="t in TABS" :key="t.k" type="button"
+          class="art-tab" :class="{ on: activeTab === t.k }"
+          @click="activeTab = t.k as typeof activeTab">{{ t.label }}</button>
+      </nav>
       <template v-for="p in [view === 'result' ? result : detail]" :key="p.id || 'r'">
-        <table class="facts">
+        <table v-show="activeTab === 'plan'" class="facts">
           <tr><th>School</th><td>Naylor International S.D.A School</td><th>Date</th><td>{{ p.date || '—' }}</td></tr>
           <tr><th>Week / Period</th><td>{{ p.week }} / {{ p.period }}</td><th>Duration</th><td>{{ p.duration }}</td></tr>
           <tr><th>Strand</th><td>{{ p.strand }}</td><th>Sub-strand</th><td>{{ p.sub_strand || '—' }}</td></tr>
@@ -278,7 +296,7 @@ const planSections = (p: any) => [
           <tr><th>Core competencies</th><td colspan="3">{{ Array.isArray(p.core_competencies) ? p.core_competencies.join(', ') : p.core_competencies }}</td></tr>
           <tr><th>Teacher</th><td colspan="3">{{ p.teacher || p.teacher_name || '' }}</td></tr>
         </table>
-        <section v-for="[title, body, phase] in planSections(p)" :key="title" class="phase">
+        <section v-show="activeTab === 'plan'" v-for="[title, body, phase] in planSections(p)" :key="title" class="phase">
           <h4>
             {{ title }}
             <button v-if="phase && view === 'result' && p.id" type="button" class="regen-btn no-print"
@@ -297,7 +315,7 @@ const planSections = (p: any) => [
         </section>
 
         <!-- Visual aids pulled from Wikimedia Commons / Openverse -->
-        <section v-if="Array.isArray(p.images) && p.images.length" class="phase illustrations">
+        <section v-show="activeTab === 'plan'" v-if="Array.isArray(p.images) && p.images.length" class="phase illustrations">
           <h4>Illustrations &amp; images <small class="src-note">Free CC-licensed · from Wikimedia Commons &amp; Openverse</small></h4>
           <div class="img-grid">
             <a v-for="(img, i) in p.images" :key="i" :href="img.descriptionurl || img.full_url" target="_blank" rel="noopener" class="img-card">
@@ -311,7 +329,7 @@ const planSections = (p: any) => [
         </section>
 
         <!-- Background summary from Wikipedia -->
-        <section v-if="p.resources && p.resources.background" class="phase background">
+        <section v-show="activeTab === 'plan'" v-if="p.resources && p.resources.background" class="phase background">
           <h4>Teacher background <small class="src-note">From Wikipedia</small></h4>
           <p class="bg-summary">{{ p.resources.background.summary }}</p>
           <a :href="p.resources.background.url" target="_blank" rel="noopener" class="bg-link">
@@ -320,7 +338,7 @@ const planSections = (p: any) => [
         </section>
 
         <!-- Official references (NaCCa curriculum + GES/WAEC/MoE) -->
-        <section v-if="p.resources && (p.resources.curriculum || (p.resources.resources || []).length)" class="phase refs">
+        <section v-show="activeTab === 'plan'" v-if="p.resources && (p.resources.curriculum || (p.resources.resources || []).length)" class="phase refs">
           <h4>Curriculum &amp; references <small class="src-note">GES · NaCCa · WAEC</small></h4>
           <div v-if="p.resources.curriculum" class="ref-primary">
             <div class="ref-eyebrow">OFFICIAL CURRICULUM</div>
@@ -333,6 +351,101 @@ const planSections = (p: any) => [
               <a :href="r.url" target="_blank" rel="noopener">{{ r.label }}</a>
             </li>
           </ul>
+        </section>
+
+        <!-- ─── Slides tab ─── -->
+        <section v-show="activeTab === 'slides'" class="art-panel slides-panel">
+          <div v-if="!(p.slides && p.slides.length)" class="art-empty">No slides generated yet.</div>
+          <article v-for="(s, i) in (p.slides || [])" :key="i" class="slide-card">
+            <div class="slide-no">{{ i + 1 }}</div>
+            <h4>{{ s.title }}</h4>
+            <ul><li v-for="(b, j) in (s.bullets || [])" :key="j">{{ b }}</li></ul>
+            <p v-if="s.notes" class="slide-notes"><b>Teacher notes:</b> {{ s.notes }}</p>
+          </article>
+        </section>
+
+        <!-- ─── Worksheet tab ─── -->
+        <section v-show="activeTab === 'worksheet'" class="art-panel sheet-panel">
+          <div v-if="!(p.worksheet && (p.worksheet.questions || []).length)" class="art-empty">No worksheet generated yet.</div>
+          <template v-else>
+            <h4>{{ p.worksheet.title || 'Practice worksheet' }}</h4>
+            <p v-if="p.worksheet.instructions" class="sheet-instr">{{ p.worksheet.instructions }}</p>
+            <ol class="sheet-qs">
+              <li v-for="(q, i) in p.worksheet.questions" :key="i">
+                <div class="q-text">{{ q.q }} <span v-if="q.marks" class="q-marks">[{{ q.marks }}]</span></div>
+                <div v-if="q.answer" class="q-answer"><b>Answer:</b> {{ q.answer }}</div>
+              </li>
+            </ol>
+            <p v-if="p.worksheet.total_marks" class="sheet-total"><b>Total marks:</b> {{ p.worksheet.total_marks }}</p>
+          </template>
+        </section>
+
+        <!-- ─── Homework tab ─── -->
+        <section v-show="activeTab === 'homework'" class="art-panel sheet-panel">
+          <div v-if="!(p.homework && (p.homework.questions || []).length)" class="art-empty">No homework generated yet.</div>
+          <template v-else>
+            <h4>{{ p.homework.title || 'Homework' }}</h4>
+            <p v-if="p.homework.instructions" class="sheet-instr">{{ p.homework.instructions }}</p>
+            <p v-if="p.homework.due_in_days" class="sheet-due">Due in {{ p.homework.due_in_days }} day(s).</p>
+            <ol class="sheet-qs">
+              <li v-for="(q, i) in p.homework.questions" :key="i">
+                <div class="q-text">{{ q.q }}</div>
+                <div v-if="q.answer" class="q-answer"><b>Answer:</b> {{ q.answer }}</div>
+              </li>
+            </ol>
+          </template>
+        </section>
+
+        <!-- ─── Rubric tab ─── -->
+        <section v-show="activeTab === 'rubric'" class="art-panel rubric-panel">
+          <div v-if="!(p.rubric && p.rubric.length)" class="art-empty">No rubric generated yet.</div>
+          <table v-else class="rubric-table">
+            <thead><tr><th>Level</th><th>Score</th><th>Descriptor</th></tr></thead>
+            <tbody>
+              <tr v-for="(r, i) in p.rubric" :key="i" :class="'lvl-' + i">
+                <td><b>{{ r.level }}</b></td>
+                <td>{{ r.score_range }}</td>
+                <td>{{ r.descriptor }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- ─── Materials tab ─── -->
+        <section v-show="activeTab === 'materials'" class="art-panel mat-panel">
+          <div v-if="!(p.materials_list && p.materials_list.length)" class="art-empty">No materials list generated yet.</div>
+          <ul v-else class="mat-list">
+            <li v-for="(m, i) in p.materials_list" :key="i" class="mat-item">
+              <div class="mat-head"><b>{{ m.item }}</b> <span class="mat-purpose">{{ m.purpose }}</span></div>
+              <div v-if="m.sourcing_hint" class="mat-hint">{{ m.sourcing_hint }}</div>
+            </li>
+          </ul>
+        </section>
+
+        <!-- ─── Local vocab tab ─── -->
+        <section v-show="activeTab === 'vocab'" class="art-panel vocab-panel">
+          <div v-if="!(p.local_vocab && p.local_vocab.length)" class="art-empty">No vocabulary generated yet.</div>
+          <table v-else class="vocab-table">
+            <thead><tr><th>English</th><th>Twi</th><th>Ewe</th><th>Ga</th></tr></thead>
+            <tbody>
+              <tr v-for="(v, i) in p.local_vocab" :key="i">
+                <td><b>{{ v.term }}</b></td><td>{{ v.twi }}</td><td>{{ v.ewe }}</td><td>{{ v.ga }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- ─── Teacher script tab ─── -->
+        <section v-show="activeTab === 'script'" class="art-panel script-panel">
+          <div v-if="!p.teacher_script || !Object.keys(p.teacher_script).length" class="art-empty">No script generated yet.</div>
+          <template v-else>
+            <div v-for="phaseKey in ['intro', 'main', 'closure']" :key="phaseKey" class="script-phase">
+              <h5>{{ phaseKey === 'intro' ? 'Introduction' : phaseKey === 'main' ? 'Main' : 'Closure' }}</h5>
+              <ul>
+                <li v-for="(line, i) in (p.teacher_script[phaseKey] || [])" :key="i">{{ line }}</li>
+              </ul>
+            </div>
+          </template>
         </section>
       </template>
     </div>
@@ -468,5 +581,62 @@ const planSections = (p: any) => [
   .img-card { break-inside:avoid; border-color:#ccc !important; box-shadow:none !important; }
   .ref-list li a::after { content:" (" attr(href) ")"; font-size:10px; color:#888; }
   .background .bg-link::after { content:" (" attr(href) ")"; font-size:10px; color:#888; }
+}
+
+/* ─── Artefact tabs ─── */
+.artefact-tabs { display:flex; flex-wrap:wrap; gap:4px; margin:12px 0; border-bottom:1px solid var(--border, #e5e7eb); padding:0 4px; }
+.art-tab { background:transparent; border:none; padding:8px 14px; font-weight:500; color:var(--muted, #6b7280); cursor:pointer; border-bottom:2px solid transparent; font-size:14px; }
+.art-tab:hover { color:var(--fg, #111); }
+.art-tab.on { color:var(--accent, #047857); border-bottom-color:var(--accent, #047857); }
+
+/* Panels */
+.art-panel { padding:16px 4px; }
+.art-empty { color:var(--muted, #9ca3af); font-style:italic; padding:40px 0; text-align:center; }
+
+/* Slides */
+.slide-card { border:1px solid var(--border, #e5e7eb); border-radius:8px; padding:16px 20px; margin-bottom:12px; position:relative; background:var(--card, #fff); }
+.slide-card .slide-no { position:absolute; top:12px; right:14px; background:var(--accent, #047857); color:#fff; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; }
+.slide-card h4 { margin:0 0 10px; padding-right:40px; font-size:16px; }
+.slide-card ul { margin:0; padding-left:20px; }
+.slide-card li { margin:4px 0; }
+.slide-notes { margin-top:10px; padding-top:10px; border-top:1px dashed var(--border, #e5e7eb); font-size:13px; color:var(--muted, #6b7280); }
+
+/* Worksheet / Homework */
+.sheet-panel h4 { margin:0 0 6px; }
+.sheet-instr { color:var(--muted, #6b7280); margin:0 0 14px; }
+.sheet-due { color:#b45309; font-size:13px; margin:4px 0 14px; }
+.sheet-qs { padding-left:24px; }
+.sheet-qs li { margin:10px 0; }
+.q-marks { color:var(--muted, #9ca3af); font-size:12px; margin-left:4px; }
+.q-answer { font-size:13px; color:var(--muted, #6b7280); margin-top:4px; padding-left:8px; border-left:2px solid var(--accent, #047857); }
+.sheet-total { margin-top:14px; font-size:14px; }
+
+/* Rubric */
+.rubric-table { width:100%; border-collapse:collapse; margin-top:4px; }
+.rubric-table th, .rubric-table td { padding:10px 12px; border-bottom:1px solid var(--border, #e5e7eb); text-align:left; font-size:14px; vertical-align:top; }
+.rubric-table th { background:var(--muted-bg, #f9fafb); font-weight:600; }
+.rubric-table .lvl-0 { background:rgba(4, 120, 87, 0.05); }
+
+/* Materials */
+.mat-list { list-style:none; padding:0; margin:0; }
+.mat-item { padding:10px 12px; border:1px solid var(--border, #e5e7eb); border-radius:6px; margin-bottom:8px; }
+.mat-head { font-size:14px; }
+.mat-purpose { color:var(--muted, #6b7280); font-weight:400; margin-left:6px; }
+.mat-hint { font-size:12px; color:var(--muted, #9ca3af); margin-top:4px; font-style:italic; }
+
+/* Vocab */
+.vocab-table { width:100%; border-collapse:collapse; }
+.vocab-table th, .vocab-table td { padding:8px 10px; border-bottom:1px solid var(--border, #e5e7eb); text-align:left; font-size:13px; }
+.vocab-table th { background:var(--muted-bg, #f9fafb); font-weight:600; font-size:12px; text-transform:uppercase; }
+
+/* Script */
+.script-phase { margin-bottom:16px; }
+.script-phase h5 { margin:0 0 6px; color:var(--accent, #047857); font-size:14px; text-transform:uppercase; letter-spacing:0.05em; }
+.script-phase ul { padding-left:20px; margin:0; }
+.script-phase li { margin:6px 0; font-style:italic; }
+
+@media print {
+  .artefact-tabs { display:none; }
+  .art-panel { break-inside:avoid; }
 }
 </style>

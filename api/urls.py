@@ -75,7 +75,7 @@ from api.views.public import PublicSiteView, PublicApplyView, PublicOtpSendView,
 from api.views.alerts import AlertSubscribeView, AlertVerifyView, AlertUnsubscribeView
 from api.views.ai import (
     ChatView, SuggestionsView, LessonPlanGenerateView, CurriculumView,
-    LessonPlanRegenerateView, LessonPlanStreamView,
+    LessonPlanRegenerateView, LessonPlanStreamView, LessonAnalyticsView,
     LessonResourcesView, LessonImagesView, LLMStatusView, SionaiAskView, WorkflowsView, WorkflowFireView,
     PromptSnippetsView, TeacherAIProfileView,
     AIHubView, AIHubRouteView,
@@ -344,6 +344,7 @@ urlpatterns = [
     path('ai/workflows/fire/', WorkflowFireView.as_view(), name='api_ai_workflow_fire'),
     path('ai/lesson-plan/<int:pk>/regenerate/', LessonPlanRegenerateView.as_view(), name='api_ai_lesson_regenerate'),
     path('ai/lesson-plan/stream/', LessonPlanStreamView.as_view(), name='api_ai_lesson_stream'),
+    path('ai/lesson/analytics/', LessonAnalyticsView.as_view(), name='api_ai_lesson_analytics'),
     path('ai/prompt-snippets/', PromptSnippetsView.as_view(), name='api_ai_prompt_snippets'),
     path('ai/teacher-profile/', TeacherAIProfileView.as_view(), name='api_ai_teacher_profile'),
     path('ai/hub/', AIHubView.as_view(), name='api_ai_hub'),

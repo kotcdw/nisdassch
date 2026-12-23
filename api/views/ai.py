@@ -827,6 +827,68 @@ class LessonPlanRegenerateView(APIView):
         return Response({'phase': phase, 'value': new_val})
 
 
+class LessonAnalyticsView(APIView):
+    """GET /ai/lesson/analytics/ → 6-panel dashboard payload.
+
+    Returns aggregates across ai_assistant.LessonPlan for the current teacher
+    (admins/heads see school-wide). Powers the Analytics tab in the Lesson Notes UI.
+    """
+
+    permission_classes = [CanSeeAcademics]
+
+    def get(self, request):
+        from django.db.models import Count, Avg, Q, F
+        from django.utils import timezone
+        from datetime import timedelta
+        from ai_assistant.models import LessonPlan
+
+        qs = LessonPlan.objects.all()
+        user = request.user
+        is_admin = bool(getattr(user, 'is_superuser', False)) or getattr(user, 'role', '') in ('head', 'admin')
+        if not is_admin:
+            qs = qs.filter(teacher=user)
+
+        today = timezone.localdate()
+        last_30 = today - timedelta(days=30)
+        last_7  = today - timedelta(days=7)
+
+        # Panel 1 — Lessons generated (totals + trend)
+        total = qs.count()
+        last_30_count = qs.filter(created_at__date__gte=last_30).count()
+        last_7_count = qs.filter(created_at__date__gte=last_7).count()
+
+        # Panel 2 — Curriculum coverage (unique subject/strand pairs)
+        coverage = qs.values('subject', 'strand').distinct().count()
+        subjects_covered = qs.values('subject').distinct().count()
+
+        # Panel 3 — Snippet usage (how often each snippet is referenced)
+        snippet_counts = {}
+        for row in qs.exclude(snippets_used=[]).values_list('snippets_used', flat=True):
+            for s in (row or []):
+                snippet_counts[s] = snippet_counts.get(s, 0) + 1
+        top_snippets = sorted(snippet_counts.items(), key=lambda kv: -kv[1])[:8]
+
+        # Panel 4 — Model mix (which LLM made the plan)
+        model_mix = list(qs.values('source').annotate(n=Count('id')).order_by('-n'))
+
+        # Panel 5 — Avg generation time
+        gen_time = qs.exclude(generation_seconds=0).aggregate(avg=Avg('generation_seconds'))['avg']
+
+        # Panel 6 — Most-taught topics (strand)
+        top_strands = list(
+            qs.values('subject', 'strand').annotate(n=Count('id')).order_by('-n')[:10]
+        )
+
+        return Response({
+            'lessons': {'total': total, 'last_30_days': last_30_count, 'last_7_days': last_7_count},
+            'curriculum': {'unique_pairs': coverage, 'subjects': subjects_covered},
+            'snippets': [{'label': k, 'count': v} for k, v in top_snippets],
+            'model_mix': model_mix,
+            'avg_generation_seconds': round(gen_time or 0.0, 2),
+            'top_strands': top_strands,
+        })
+
+
 class LessonPlanStreamView(APIView):
     """POST /ai/lesson/stream/ → Server-Sent Events as the LLM writes the plan.
 
