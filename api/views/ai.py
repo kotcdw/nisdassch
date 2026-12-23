@@ -868,6 +868,66 @@ class LessonResourcesView(APIView):
         return Response(data)
 
 
+class SionaiAskView(APIView):
+    """POST /api/v1/ai/ask/ — grounded question answering with pgvector + LLM rotation.
+
+    Body:  {"question": "…", "level": "JHS", "subject": "Science"}
+    Returns: {answer, citations, provider, chunks_found}
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        q = (request.data.get('question') or '').strip()
+        if not q or len(q) > 2000:
+            return Response({'detail': 'question must be 1-2000 chars'}, status=400)
+        level   = (request.data.get('level')   or '').strip()
+        subject = (request.data.get('subject') or '').strip()
+
+        # Audience filter — parents and students see 'everyone' only;
+        # teachers also see 'teachers_only'; head/admin/bursar see everything.
+        role = getattr(request.user, 'role', '') or ''
+        if role in ('head', 'admin', 'bursar'):
+            audience = 'teachers_only'
+        elif role == 'teacher':
+            audience = 'teachers_only'
+        elif role in ('staff',):
+            audience = 'staff_only'
+        else:
+            audience = 'everyone'
+
+        try:
+            from knowledge_base.retrieval import answer_with_rag
+            result = answer_with_rag(q, audience=audience, level=level, subject=subject)
+        except Exception as e:
+            return Response({'detail': f'SIONAI brain unavailable: {e}'}, status=503)
+
+        return Response({
+            'answer':        result.get('answer', ''),
+            'citations':     result.get('citations', []),
+            'provider':      result.get('provider'),
+            'chunks_found':  len(result.get('chunks', [])),
+            'had_context':   bool(result.get('chunks')),
+        })
+
+
+class LLMStatusView(APIView):
+    """GET /api/v1/ai/llm-status/ — which free-tier LLMs are ready today."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from ai_assistant.llm_rotation import status, rotation_list
+        return Response({
+            'rotation': rotation_list(),
+            'providers': [
+                {
+                    'name': p.name, 'model': p.model, 'available': p.available,
+                    'reason': p.reason, 'today_calls': p.today_calls,
+                    'daily_cap': p.daily_cap,
+                } for p in status()
+            ],
+        })
+
+
 class LessonImagesView(APIView):
     """GET /api/v1/ai/lesson-plan/images/
 
