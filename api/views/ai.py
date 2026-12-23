@@ -6,6 +6,7 @@ with the knowledge base + live data as grounding; otherwise the built-in
 brain answers offline (no cost, no network).
 """
 import logging
+logger = logging.getLogger(__name__)
 import os
 import re
 from datetime import timedelta
@@ -575,14 +576,50 @@ class ChatView(APIView):
         if request.user.role in STAFF_ROLES:
             try: live = _live_data(request.user)
             except Exception: live = None
-        reply = _llm_reply(history, request.user, live) or brain(text, request.user)
+
+        # 1) First try the grounded RAG brain — gives citations.
+        citations, provider_used = [], None
+        reply = ''
+        try:
+            from knowledge_base.retrieval import answer_with_rag
+            role = getattr(request.user, 'role', '') or ''
+            if role in ('head', 'admin', 'bursar', 'teacher'):
+                audience = 'teachers_only'
+            elif role in ('staff',):
+                audience = 'staff_only'
+            else:
+                audience = 'everyone'
+            rag = answer_with_rag(text, audience=audience)
+            if rag and rag.get('chunks'):
+                reply = rag.get('answer', '')
+                citations = rag.get('citations', [])
+                provider_used = rag.get('provider')
+        except Exception as e:
+            logger.warning('RAG lookup failed, falling back to legacy LLM: %s', e)
+
+        # 2) Fallback to the legacy no-context LLM, then the deterministic brain.
+        if not reply:
+            reply = _llm_reply(history, request.user, live) or brain(text, request.user)
+
+        # 3) Append citations as a small footer so the UI can render badges.
+        if citations:
+            cite_lines = '\n'.join(
+                f"- [{c['n']}] {c['source']} — {c['title']}: {c['url']}"
+                for c in citations
+            )
+            reply = f'{reply}\n\n**Sources**\n{cite_lines}'
 
         bot = Message.objects.create(conversation=conv, role='assistant', content=reply)
         conv.save(update_fields=['updated_at'])
-        return Response({
+        payload = {
             'conversation': ConversationSerializer(conv).data,
             'reply': MessageSerializer(bot).data,
-        })
+        }
+        if citations:
+            payload['citations'] = citations
+        if provider_used:
+            payload['provider'] = provider_used
+        return Response(payload)
 
 
 class SuggestionsView(APIView):
@@ -908,6 +945,36 @@ class SionaiAskView(APIView):
             'chunks_found':  len(result.get('chunks', [])),
             'had_context':   bool(result.get('chunks')),
         })
+
+
+class WorkflowsView(APIView):
+    """GET /api/v1/ai/workflows/ — list registered n8n workflows.
+    POST /api/v1/ai/workflows/fire/   body: {slug, payload}"""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from ai_assistant import workflows as wf
+        return Response({
+            'available': wf.is_available(),
+            'base_url':  wf._base_url(),
+            'workflows': wf.list_workflows(),
+        })
+
+
+class WorkflowFireView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from ai_assistant import workflows as wf
+        role = getattr(request.user, 'role', '') or ''
+        # Only staff can fire workflows — parents and students never
+        if role not in ('head', 'admin', 'bursar', 'teacher'):
+            return Response({'detail': 'not permitted for this role'}, status=403)
+        slug    = (request.data.get('slug') or '').strip()
+        payload = request.data.get('payload') or {}
+        if not slug:
+            return Response({'detail': 'slug is required'}, status=400)
+        return Response(wf.fire_workflow(slug, payload))
 
 
 class LLMStatusView(APIView):
