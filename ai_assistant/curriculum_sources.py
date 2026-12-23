@@ -198,3 +198,73 @@ def enrich_for_lesson(level: str, subject: str, strand: str = '',
     if topic and 3 <= len(topic) <= 80:
         out['background'] = wikipedia_summary(topic)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Multi-wiki search  (Wikipedia, Wiktionary, Wikibooks, Wikiversity, Wikiquote,
+# Wikinews) — all share the MediaWiki REST + Action APIs, just on different
+# subdomains.  Each wiki plays a different role:
+#
+#   wikipedia    → general encyclopedia background
+#   wikibooks    → structured open textbooks  (great for teachers)
+#   wikiversity  → learning resources and course notes
+#   wiktionary   → word definitions, etymology, parts of speech
+#   wikiquote    → verified quotations (for literature, RME)
+#   wikinews     → news coverage of current affairs (for Social Studies)
+# ---------------------------------------------------------------------------
+
+WIKIS = {
+    'wikipedia':   'https://en.wikipedia.org',
+    'wikibooks':   'https://en.wikibooks.org',
+    'wikiversity': 'https://en.wikiversity.org',
+    'wiktionary':  'https://en.wiktionary.org',
+    'wikiquote':   'https://en.wikiquote.org',
+    'wikinews':    'https://en.wikinews.org',
+}
+
+
+def multi_wiki_search(query: str, wikis: list[str] | None = None, n: int = 3) -> list[dict[str, Any]]:
+    """Search several wikis in parallel. Returns up to N hits per wiki.
+
+    Each hit is {wiki, title, snippet, url}. Results are cached per unique
+    (query, wiki) for 24 h so we respect the free MediaWiki endpoints.
+    """
+    wikis = wikis or list(WIKIS.keys())
+    out = []
+    for wiki_slug in wikis:
+        if wiki_slug not in WIKIS:
+            continue
+        base = WIKIS[wiki_slug]
+        key = _cache_key(f'multi_{wiki_slug}', query.lower())
+        cached = cache.get(key)
+        if cached is not None:
+            out.extend(cached)
+            continue
+        try:
+            r = requests.get(
+                f'{base}/w/api.php',
+                params={'action': 'query', 'list': 'search', 'srsearch': query,
+                        'srlimit': n, 'format': 'json'},
+                timeout=HTTP_TIMEOUT,
+                headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'},
+            )
+            if r.status_code != 200:
+                cache.set(key, [], CACHE_TTL_SHORT)
+                continue
+        except requests.RequestException as e:
+            log.warning('multi-wiki search failed %s/%s: %s', wiki_slug, query, e)
+            continue
+
+        hits = (r.json().get('query', {}) or {}).get('search', [])
+        wiki_results = [
+            {
+                'wiki':    wiki_slug,
+                'title':   h.get('title', ''),
+                'snippet': re.sub(r'<[^>]+>', '', h.get('snippet', ''))[:260],
+                'url':     f'{base}/wiki/' + urllib.parse.quote(h.get('title', '').replace(' ', '_')),
+            }
+            for h in hits[:n]
+        ]
+        cache.set(key, wiki_results, CACHE_TTL_SHORT)
+        out.extend(wiki_results)
+    return out
