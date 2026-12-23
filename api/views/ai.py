@@ -827,6 +827,49 @@ class LessonPlanRegenerateView(APIView):
         return Response({'phase': phase, 'value': new_val})
 
 
+class LessonPlanExportView(APIView):
+    """GET /ai/lesson-plan/<id>/export/<format>/ → downloads .docx or .pdf.
+
+    Format must be 'docx' or 'pdf'. The teacher who saved the plan can download
+    it; heads and admins can download any plan.
+    """
+
+    permission_classes = [CanSeeAcademics]
+
+    def get(self, request, pk, fmt):
+        fmt = (fmt or '').lower()
+        if fmt not in ('docx', 'pdf'):
+            return Response({'detail': 'Format must be docx or pdf.'}, status=400)
+
+        lp = LessonPlan.objects.filter(pk=pk).first()
+        if not lp:
+            return Response({'detail': 'Not found.'}, status=404)
+
+        user = request.user
+        is_admin = bool(getattr(user, 'is_superuser', False)) or getattr(user, 'role', '') in ('head', 'admin')
+        if lp.teacher_id != user.id and not is_admin:
+            return Response({'detail': 'Not yours.'}, status=403)
+
+        from ai_assistant import export as export_mod
+        try:
+            if fmt == 'docx':
+                body = export_mod.render_docx(lp)
+                content_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            else:
+                body = export_mod.render_pdf(lp)
+                content_type = 'application/pdf'
+        except Exception as e:
+            logger.exception('lesson export failed: %s', e)
+            return Response({'detail': f'Export failed: {e}'}, status=500)
+
+        from django.http import HttpResponse
+        fname = export_mod.filename_for(lp, fmt)
+        resp = HttpResponse(body, content_type=content_type)
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        resp['Content-Length'] = str(len(body))
+        return resp
+
+
 class LessonAnalyticsView(APIView):
     """GET /ai/lesson/analytics/ → 6-panel dashboard payload.
 
