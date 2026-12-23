@@ -485,7 +485,44 @@ def generate_lesson_plan(*, class_name, subject, strand, sub_strand, indicator,
         'phase1': phase1, 'phase2': phase2, 'phase3': phase3,
         'assessment': assessment,
     }
+
+    # Enrich with free external resources: NaCCa curriculum links,
+    # GES/WAEC portals, a Wikipedia background summary and CC-licensed images.
+    # All sources are free of charge; failures (no network, source down) are
+    # silently swallowed so the core plan still renders.
+    try:
+        from .curriculum_sources import enrich_for_lesson
+        from .images import search_for_lesson
+        level = _infer_level_from_class(class_name)
+        plan['resources'] = enrich_for_lesson(
+            level=level, subject=subject,
+            strand=strand, sub_strand=sub_strand, indicator=indicator,
+        )
+        plan['images'] = search_for_lesson(
+            subject=subject, strand=strand, sub_strand=sub_strand,
+            indicator=indicator, level=level, n=3,
+        )
+    except Exception:
+        plan['resources'] = {}
+        plan['images'] = []
+
     return plan
+
+
+def _infer_level_from_class(class_name):
+    """Guess KG / Primary / JHS / SHS from a class name like 'JHS 1A' or 'B7'."""
+    s = (class_name or '').strip().upper()
+    if not s:
+        return 'JHS'
+    if s.startswith('KG') or 'CRECHE' in s or 'NURSERY' in s:
+        return 'KG'
+    if s.startswith('JHS') or s.startswith('B7') or s.startswith('B8') or s.startswith('B9') or s.startswith('JUNIOR'):
+        return 'JHS'
+    if s.startswith('SHS') or s.startswith('S1') or s.startswith('S2') or s.startswith('S3') or s.startswith('SENIOR'):
+        return 'SHS'
+    if s.startswith('P') or s[:1] == 'B' or 'PRIMARY' in s:
+        return 'Primary'
+    return 'JHS'
 
 
 # ====================================================================

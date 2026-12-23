@@ -841,6 +841,68 @@ class CurriculumView(APIView):
         return Response({'subjects': K.GES_SUBJECTS, 'strands': strands, 'core_competencies': K.CORE_COMPETENCIES})
 
 
+class LessonResourcesView(APIView):
+    """GET /api/v1/ai/lesson-plan/resources/
+
+    Query params: class_name, subject, strand, sub_strand, indicator.
+    Returns NaCCa curriculum link, GES/WAEC portals and a Wikipedia background
+    summary — all from free public sources, cached in Redis.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from ai_assistant.curriculum_sources import enrich_for_lesson
+        from ai_assistant.knowledge import _infer_level_from_class
+
+        class_name = request.query_params.get('class_name', '')
+        subject    = request.query_params.get('subject', '')
+        strand     = request.query_params.get('strand', '')
+        sub_strand = request.query_params.get('sub_strand', '')
+        indicator  = request.query_params.get('indicator', '')
+        level      = request.query_params.get('level', '') or _infer_level_from_class(class_name)
+
+        data = enrich_for_lesson(
+            level=level, subject=subject,
+            strand=strand, sub_strand=sub_strand, indicator=indicator,
+        )
+        return Response(data)
+
+
+class LessonImagesView(APIView):
+    """GET /api/v1/ai/lesson-plan/images/
+
+    Query params: subject, strand, sub_strand, indicator, level, n (default 4).
+    Returns up to N free CC-licensed images (Wikimedia Commons + Openverse)
+    teachers can embed in printed notes or classroom slides.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from ai_assistant.images import search_for_lesson, search_images
+
+        q = (request.query_params.get('q') or '').strip()
+        subject    = request.query_params.get('subject', '')
+        strand     = request.query_params.get('strand', '')
+        sub_strand = request.query_params.get('sub_strand', '')
+        indicator  = request.query_params.get('indicator', '')
+        level      = request.query_params.get('level', '')
+        try:
+            n = max(1, min(int(request.query_params.get('n', '4')), 12))
+        except ValueError:
+            n = 4
+
+        if q:
+            results = search_images(q, n=n, level=level)
+        elif subject or strand or sub_strand or indicator:
+            results = search_for_lesson(
+                subject=subject, strand=strand, sub_strand=sub_strand,
+                indicator=indicator, level=level, n=n,
+            )
+        else:
+            return Response({'detail': 'Pass q= or subject= to search.'}, status=400)
+        return Response({'images': results, 'count': len(results)})
+
+
 
 class AIHubView(APIView):
     """GET /api/v1/ai/hub/ → data for the SIONAI landing screen."""

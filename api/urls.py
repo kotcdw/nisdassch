@@ -76,6 +76,7 @@ from api.views.alerts import AlertSubscribeView, AlertVerifyView, AlertUnsubscri
 from api.views.ai import (
     ChatView, SuggestionsView, LessonPlanGenerateView, CurriculumView,
     LessonPlanRegenerateView, LessonPlanStreamView,
+    LessonResourcesView, LessonImagesView,
     PromptSnippetsView, TeacherAIProfileView,
     AIHubView, AIHubRouteView,
 )
@@ -335,6 +336,8 @@ urlpatterns = [
     path('ai/chat/', ChatView.as_view(), name='api_ai_chat'),
     path('ai/suggestions/', SuggestionsView.as_view(), name='api_ai_suggestions'),
     path('ai/lesson-plan/generate/', LessonPlanGenerateView.as_view(), name='api_ai_lesson_generate'),
+    path('ai/lesson-plan/resources/', LessonResourcesView.as_view(), name='api_ai_lesson_resources'),
+    path('ai/lesson-plan/images/', LessonImagesView.as_view(), name='api_ai_lesson_images'),
     path('ai/lesson-plan/<int:pk>/regenerate/', LessonPlanRegenerateView.as_view(), name='api_ai_lesson_regenerate'),
     path('ai/lesson-plan/stream/', LessonPlanStreamView.as_view(), name='api_ai_lesson_stream'),
     path('ai/prompt-snippets/', PromptSnippetsView.as_view(), name='api_ai_prompt_snippets'),

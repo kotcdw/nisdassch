@@ -295,6 +295,45 @@ const planSections = (p: any) => [
           </div>
           <div class="md" v-html="renderMarkdown(body)"></div>
         </section>
+
+        <!-- Visual aids pulled from Wikimedia Commons / Openverse -->
+        <section v-if="Array.isArray(p.images) && p.images.length" class="phase illustrations">
+          <h4>Illustrations &amp; images <small class="src-note">Free CC-licensed · from Wikimedia Commons &amp; Openverse</small></h4>
+          <div class="img-grid">
+            <a v-for="(img, i) in p.images" :key="i" :href="img.descriptionurl || img.full_url" target="_blank" rel="noopener" class="img-card">
+              <img :src="img.thumb_url || img.full_url" :alt="img.title" loading="lazy" />
+              <div class="img-meta">
+                <div class="img-title">{{ img.title }}</div>
+                <div class="img-license">{{ img.license }} · {{ img.source }}</div>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <!-- Background summary from Wikipedia -->
+        <section v-if="p.resources && p.resources.background" class="phase background">
+          <h4>Teacher background <small class="src-note">From Wikipedia</small></h4>
+          <p class="bg-summary">{{ p.resources.background.summary }}</p>
+          <a :href="p.resources.background.url" target="_blank" rel="noopener" class="bg-link">
+            Read the full article on Wikipedia →
+          </a>
+        </section>
+
+        <!-- Official references (NaCCa curriculum + GES/WAEC/MoE) -->
+        <section v-if="p.resources && (p.resources.curriculum || (p.resources.resources || []).length)" class="phase refs">
+          <h4>Curriculum &amp; references <small class="src-note">GES · NaCCa · WAEC</small></h4>
+          <div v-if="p.resources.curriculum" class="ref-primary">
+            <div class="ref-eyebrow">OFFICIAL CURRICULUM</div>
+            <a :href="p.resources.curriculum.url" target="_blank" rel="noopener" class="ref-link primary">
+              NaCCa {{ p.resources.curriculum.level }} {{ p.resources.curriculum.subject }} Curriculum (PDF)
+            </a>
+          </div>
+          <ul class="ref-list">
+            <li v-for="r in (p.resources.resources || []).filter((x: any) => x.kind !== 'curriculum')" :key="r.url">
+              <a :href="r.url" target="_blank" rel="noopener">{{ r.label }}</a>
+            </li>
+          </ul>
+        </section>
       </template>
     </div>
 
@@ -396,4 +435,38 @@ const planSections = (p: any) => [
 .regen-panel input { flex:1; min-width:200px; height:30px; padding:0 10px; border:1px solid var(--nis-line-2); border-radius:6px; font:inherit; font-size:12.5px; }
 @media print { .no-print { display:none !important; } }
 
+
+/* Illustrations grid */
+.illustrations h4 { display:flex; align-items:center; gap:10px; }
+.src-note { font-size:10.5px; font-weight:500; color:var(--nis-ink-2); background:var(--nis-brand-soft); padding:3px 10px; border-radius:999px; }
+.img-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:14px; margin-top:8px; }
+.img-card { display:block; border:1px solid var(--nis-line); border-radius:10px; overflow:hidden; text-decoration:none; color:inherit; background:#fff; transition:transform .12s, box-shadow .12s; }
+.img-card:hover { transform:translateY(-2px); box-shadow:0 6px 18px rgba(0,0,0,.08); border-color:var(--nis-brand); }
+.img-card img { width:100%; height:130px; object-fit:cover; display:block; background:#f1f5f9; }
+.img-meta { padding:8px 10px; }
+.img-title { font-size:12px; font-weight:600; color:var(--nis-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.img-license { font-size:10.5px; color:var(--nis-ink-2); margin-top:3px; }
+
+/* Teacher background panel */
+.background .bg-summary { font-size:14px; line-height:1.6; color:var(--nis-ink); margin:4px 0 10px; }
+.background .bg-link { color:var(--nis-brand); font-weight:600; font-size:13px; text-decoration:none; }
+.background .bg-link:hover { text-decoration:underline; }
+
+/* Curriculum references */
+.refs h4 { display:flex; align-items:center; gap:10px; }
+.ref-primary { background:var(--nis-brand-soft); border:1px solid var(--nis-brand); border-radius:10px; padding:12px 14px; margin:6px 0 12px; }
+.ref-eyebrow { font-size:10.5px; font-weight:700; letter-spacing:1px; color:var(--nis-brand); margin-bottom:4px; }
+.ref-link { color:var(--nis-brand); font-weight:600; font-size:14px; text-decoration:none; }
+.ref-link:hover { text-decoration:underline; }
+.ref-link.primary { font-size:15px; }
+.ref-list { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:6px; }
+.ref-list li a { display:block; padding:7px 11px; background:#fff; border:1px solid var(--nis-line); border-radius:8px; color:var(--nis-ink); text-decoration:none; font-size:13px; }
+.ref-list li a:hover { border-color:var(--nis-brand); color:var(--nis-brand); background:var(--nis-brand-soft); }
+
+/* Print: illustrations stay, references become plain URLs */
+@media print {
+  .img-card { break-inside:avoid; border-color:#ccc !important; box-shadow:none !important; }
+  .ref-list li a::after { content:" (" attr(href) ")"; font-size:10px; color:#888; }
+  .background .bg-link::after { content:" (" attr(href) ")"; font-size:10px; color:#888; }
+}
 </style>
