@@ -58,6 +58,30 @@ class LessonPlan(models.Model):
     prompt_tokens = models.PositiveIntegerField(default=0)
     completion_tokens = models.PositiveIntegerField(default=0)
 
+    # ─── Full teaching materials (v3) ───────────────────────────────────
+    # Each field is a structured list of blocks the frontend can render as
+    # slides / questions / rubric rows etc. Stored as JSON so new material
+    # shapes don't need migrations later.
+    slides         = models.JSONField(default=list, blank=True,
+                                      help_text='List of {title, bullets[], notes} dicts for classroom projection.')
+    worksheet      = models.JSONField(default=dict, blank=True,
+                                      help_text='{questions:[{q, type, answer, marks}], total_marks}')
+    homework       = models.JSONField(default=dict, blank=True,
+                                      help_text='{questions:[{q, answer}], due_in_days, instructions}')
+    rubric         = models.JSONField(default=list, blank=True,
+                                      help_text='List of {level, score_range, descriptor} rows.')
+    materials_list = models.JSONField(default=list, blank=True,
+                                      help_text='List of {item, purpose, sourcing_hint} for TLMs.')
+    local_vocab    = models.JSONField(default=list, blank=True,
+                                      help_text='List of {term, twi, ewe, ga} translations of key vocabulary.')
+    teacher_script = models.JSONField(default=dict, blank=True,
+                                      help_text='{intro:[], main:[], closure:[]} — sample sentences the teacher can read verbatim.')
+
+    # Generation telemetry (for the analytics dashboard)
+    generation_seconds = models.FloatField(default=0.0)
+    snippets_used      = models.JSONField(default=list, blank=True,
+                                          help_text='Slugs of prompt snippets used in this generation.')
+
     class Meta:
         ordering = ['-created_at']
 

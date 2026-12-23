@@ -716,8 +716,36 @@ class LessonPlanGenerateView(APIView):
             plans.append(plan)
 
         saved_ids = []
-        if d.get('save'):
+        snippet_slugs = []
+        if snippet_ids:
+            snippet_slugs = list(PromptSnippet.objects.filter(id__in=snippet_ids).values_list('label', flat=True))
+
+        # Materials generation — kicks in only when the client asks for it OR save=True.
+        # Clients that want a lesson plan alone (no slides/worksheet) can pass with_materials=False.
+        want_materials = bool(d.get('with_materials', True))
+
+        import time
+        from ai_assistant import materials as materials_mod
+
+        materials_by_plan = []
+        if want_materials:
             for plan in plans:
+                t0 = time.time()
+                try:
+                    mats = materials_mod.generate_all(plan, snippets=snippet_slugs)
+                except Exception as e:
+                    logger.exception('materials generation failed: %s', e)
+                    mats = {
+                        'slides': [], 'worksheet': {}, 'homework': {}, 'rubric': [],
+                        'materials_list': [], 'local_vocab': [], 'teacher_script': {},
+                    }
+                mats['generation_seconds'] = round(time.time() - t0, 2)
+                materials_by_plan.append(mats)
+        else:
+            materials_by_plan = [{} for _ in plans]
+
+        if d.get('save'):
+            for plan, mats in zip(plans, materials_by_plan):
                 lp = LessonPlan.objects.create(
                     teacher=request.user, date=d.get('date') or None, class_name=plan['class'], subject=plan['subject'],
                     strand=plan['strand'], sub_strand=plan['sub_strand'], indicator=plan['indicator'],
@@ -728,8 +756,24 @@ class LessonPlanGenerateView(APIView):
                     assessment=plan['assessment'], remarks=plan.get('remarks', '') or d.get('remarks', ''),
                     variant_group=plan.get('variant_group', ''), variant_label=plan.get('variant_label', ''),
                     source=plan.get('_source', 'template'),
+                    slides=mats.get('slides') or [],
+                    worksheet=mats.get('worksheet') or {},
+                    homework=mats.get('homework') or {},
+                    rubric=mats.get('rubric') or [],
+                    materials_list=mats.get('materials_list') or [],
+                    local_vocab=mats.get('local_vocab') or [],
+                    teacher_script=mats.get('teacher_script') or {},
+                    generation_seconds=mats.get('generation_seconds') or 0.0,
+                    snippets_used=snippet_slugs,
                 )
                 saved_ids.append(lp.id)
+
+        # Merge materials onto each plan for the client — matches the LessonPlan JSON shape
+        for plan, mats in zip(plans, materials_by_plan):
+            for k in ('slides', 'worksheet', 'homework', 'rubric', 'materials_list',
+                      'local_vocab', 'teacher_script', 'generation_seconds'):
+                if k in mats:
+                    plan[k] = mats[k]
 
         return Response({
             'plans': plans,
@@ -750,20 +794,37 @@ class LessonPlanRegenerateView(APIView):
         if not lp:
             return Response({'detail': 'Not found.'}, status=404)
         phase = request.data.get('phase', 'phase1')
-        if phase not in {'phase1', 'phase2', 'phase3', 'assessment', 'remarks'}:
-            return Response({'detail': 'Unknown phase.'}, status=400)
+
+        PHASE_FIELDS = {'phase1', 'phase2', 'phase3', 'assessment', 'remarks'}
+        MATERIAL_KINDS = {'slides', 'worksheet', 'homework', 'rubric',
+                          'materials_list', 'local_vocab', 'teacher_script'}
+        if phase not in PHASE_FIELDS and phase not in MATERIAL_KINDS:
+            return Response({'detail': 'Unknown phase or material kind.'}, status=400)
+
         instruction = request.data.get('instruction', '') or ''
         plan_dict = {
-            'subject': lp.subject, 'class': lp.class_name, 'strand': lp.strand,
-            'sub_strand': lp.sub_strand, 'indicator': lp.indicator,
-            'rpk': lp.rpk, 'tlms': lp.tlms,
+            'subject': lp.subject, 'class': lp.class_name, 'class_name': lp.class_name,
+            'strand': lp.strand, 'sub_strand': lp.sub_strand, 'indicator': lp.indicator,
+            'rpk': lp.rpk, 'tlms': lp.tlms, 'duration': lp.duration,
             'phase1': lp.phase1, 'phase2': lp.phase2, 'phase3': lp.phase3,
             'assessment': lp.assessment, 'remarks': lp.remarks,
         }
-        new_text = workflow.regenerate_phase(plan_dict, phase, instruction, request.user)
-        setattr(lp, phase, new_text)
+
+        if phase in PHASE_FIELDS:
+            new_text = workflow.regenerate_phase(plan_dict, phase, instruction, request.user)
+            setattr(lp, phase, new_text)
+            lp.save(update_fields=[phase])
+            return Response({'phase': phase, 'text': new_text})
+
+        # Material regeneration
+        from ai_assistant import materials as materials_mod
+        try:
+            new_val = materials_mod.regenerate_one(phase, plan_dict, snippets=(lp.snippets_used or []))
+        except Exception as e:
+            return Response({'detail': f'regeneration failed: {e}'}, status=500)
+        setattr(lp, phase, new_val)
         lp.save(update_fields=[phase])
-        return Response({'phase': phase, 'text': new_text})
+        return Response({'phase': phase, 'value': new_val})
 
 
 class LessonPlanStreamView(APIView):
