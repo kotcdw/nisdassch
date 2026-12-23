@@ -146,6 +146,20 @@ function printPlan() { window.print() }
 const activeTab = ref<'plan' | 'slides' | 'worksheet' | 'homework' | 'rubric' | 'materials' | 'vocab' | 'script'>('plan')
 const editing = ref<string>('')         // which tab is in edit mode (or '')
 const savingEdit = ref(false)
+const dlOpen = ref(false)
+
+// Simple click-outside directive for the dropdown menu
+const vClickOutside = {
+  mounted(el: HTMLElement, binding: any) {
+    (el as any).__ccHandler__ = (e: Event) => {
+      if (!el.contains(e.target as Node)) binding.value()
+    }
+    document.addEventListener('mousedown', (el as any).__ccHandler__)
+  },
+  unmounted(el: any) {
+    document.removeEventListener('mousedown', (el as any).__ccHandler__)
+  },
+}
 const editSnapshot = ref<Record<string, any>>({})  // for Cancel
 
 function startEdit(p: any) {
@@ -382,15 +396,27 @@ const planSections = (p: any) => [
           </div>
         </div>
         <div class="plan-actions no-print">
-          <button class="btn-ghost" @click="printPlan" title="Print"><i class="fa-solid fa-print"></i> Print</button>
-          <button class="btn-ghost dl-btn" :disabled="!(view === 'result' ? result : detail).id"
-                  @click="downloadLesson(view === 'result' ? result : detail, 'docx')" title="Download as Word">
-            <i class="fa-solid fa-file-word"></i> Word
-          </button>
-          <button class="btn-ghost dl-btn" :disabled="!(view === 'result' ? result : detail).id"
-                  @click="downloadLesson(view === 'result' ? result : detail, 'pdf')" title="Download as PDF">
-            <i class="fa-solid fa-file-pdf"></i> PDF
-          </button>
+          <div class="dl-wrap" v-click-outside="() => dlOpen = false">
+            <button class="btn-ghost" @click="dlOpen = !dlOpen" title="Download or print">
+              <i class="fa-solid fa-download"></i> Download
+              <i class="fa-solid fa-caret-down" style="margin-left:4px"></i>
+            </button>
+            <div v-if="dlOpen" class="dl-menu">
+              <button type="button" class="dl-item" @click="dlOpen = false; printPlan()">
+                <i class="fa-solid fa-print"></i> Print
+              </button>
+              <button type="button" class="dl-item"
+                      :disabled="!(view === 'result' ? result : detail).id"
+                      @click="dlOpen = false; downloadLesson(view === 'result' ? result : detail, 'docx')">
+                <i class="fa-solid fa-file-word"></i> Download as Word
+              </button>
+              <button type="button" class="dl-item"
+                      :disabled="!(view === 'result' ? result : detail).id"
+                      @click="dlOpen = false; downloadLesson(view === 'result' ? result : detail, 'pdf')">
+                <i class="fa-solid fa-file-pdf"></i> Download as PDF
+              </button>
+            </div>
+          </div>
           <button v-if="(view === 'result' ? result : detail).id && !editing"
                   class="btn-ghost edit-btn" @click="startEdit(view === 'result' ? result : detail)" title="Edit this tab">
             <i class="fa-solid fa-pen-to-square"></i> Edit
@@ -889,6 +915,23 @@ const planSections = (p: any) => [
 
 /* ─── In-app editing ─── */
 .plan-actions .dl-btn { gap:4px; }
+
+.dl-wrap { position:relative; display:inline-block; }
+.dl-menu {
+  position:absolute; top:calc(100% + 4px); right:0; z-index:100;
+  background:#fff; border:1px solid #e5e7eb; border-radius:8px;
+  box-shadow:0 10px 24px rgba(0,0,0,.12);
+  min-width:210px; padding:4px; display:flex; flex-direction:column;
+}
+.dl-item {
+  background:transparent; border:none; text-align:left;
+  padding:9px 14px; border-radius:6px; cursor:pointer;
+  font-size:13px; color:#111827; display:flex; align-items:center; gap:10px;
+}
+.dl-item i { color:#047857; width:16px; }
+.dl-item:hover:not(:disabled) { background:#f3f4f6; }
+.dl-item:disabled { color:#9ca3af; cursor:not-allowed; }
+.dl-item:disabled i { color:#9ca3af; }
 .plan-actions .edit-btn { border-color: var(--accent, #047857); color: var(--accent, #047857); }
 .edited-chip { display:inline-block; margin-top:6px; font-size:11px; color:#6b7280; background:#f3f4f6; padding:2px 8px; border-radius:999px; }
 
